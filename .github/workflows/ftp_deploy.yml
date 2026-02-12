@@ -1,0 +1,82 @@
+name: FTP Deploy
+
+on:
+  push:
+    branches:
+      - master2
+
+jobs:
+  deploy:
+    name: Deploy All Files to FTP
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer
+
+      - name: Cache Composer dependencies
+        id: composer-cache
+        uses: actions/cache@v3
+        with:
+          path: vendor
+          key: composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: |
+            composer-
+
+      - name: Cache Node modules
+        id: node-modules-cache
+        uses: actions/cache@v3
+        with:
+          path: node_modules
+          key: node-modules-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            node-modules-
+
+      - name: Install Node modules if cache is missing
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Build assets
+        run: npm run build # Adjust if using Vite or Mix
+
+      - name: Create deploy.zip in deploy folder
+        run: |
+          mkdir -p deploy
+          zip -r deploy/deploy.zip ./* # Kompresuje sve fajlove u zip unutar foldera deploy
+
+      - name: Create deploy.php script in deploy folder
+        run: |
+          mkdir -p deploy
+          echo '<?php' > deploy/deploy.php
+          echo 'echo "Unzipping deploy.zip...";' >> deploy/deploy.php
+          echo 'if (file_exists("deploy.zip")) {' >> deploy/deploy.php
+          echo '    $zip = new ZipArchive();' >> deploy/deploy.php
+          echo '    if ($zip->open("deploy.zip") === TRUE) {' >> deploy/deploy.php
+          echo '        $zip->extractTo("./");' >> deploy/deploy.php
+          echo '        $zip->close();' >> deploy/deploy.php
+          echo '        echo "Deployment successful!";' >> deploy/deploy.php
+          echo '    } else {' >> deploy/deploy.php
+          echo '        echo "Failed to unzip deploy.zip";' >> deploy/deploy.php
+          echo '    }' >> deploy/deploy.php
+          echo '} else {' >> deploy/deploy.php
+          echo '    echo "deploy.zip not found!";' >> deploy/deploy.php
+          echo '}' >> deploy/deploy.php
+
+      - name: Upload deploy.zip and deploy.php
+        uses: SamKirkland/FTP-Deploy-Action@4.3.0
+        with:
+          server: ftpcluster.loopia.se
+          username: srdjank990
+          password: Lika1990!
+          local-dir: ./deploy/ # Upload celokupni deploy direktorijum
+          server-dir: /
+
+      - name: Run deploy.php on server
+        run: |
+          curl --ftp-ssl -u srdjank990:Lika1990! ftp://ftpcluster.loopia.se/deploy.php
