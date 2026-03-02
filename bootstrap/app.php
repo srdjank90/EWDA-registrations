@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\Backend\BackendAuthUserMiddleware;
 use App\Http\Middleware\Backend\BackendRoleMiddleware;
+use App\Http\Middleware\Backend\ModuleIsActiveMiddleware;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'backend' => BackendAuthUserMiddleware::class,
             'role' => BackendRoleMiddleware::class,
+            'module.active' => ModuleIsActiveMiddleware::class,
         ]);
         $middleware->validateCsrfTokens(except: [
             'registration/*',

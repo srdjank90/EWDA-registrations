@@ -9,7 +9,10 @@
                 <p class="page-desc">Create new registration section for your registration form</p>
             </div>
             <div class="page-header-actions">
-
+                <a href="javascript:void(0)" class="btn btn-default btn-icon back-circle-btn history-back-btn"
+                    data-fallback="{{ route('backend.registrations.setup.index') }}" aria-label="Back">
+                    <i class="fa-solid fa-arrow-left"></i>
+                </a>
             </div>
         </div>
 
@@ -30,7 +33,14 @@
                 <!-- Description -->
                 <div class="form-group">
                     <label class="form-label" for="name">Description</label>
-                    <textarea name="description" class="form-control" id="description"></textarea>
+                    <x-tinymce name="description" :value="old('description')" :config="[
+                        'plugins' => 'link fontsize code',
+                        'toolbar' => 'fontsize | bold italic underline | link | code',
+                        'height' => 180,
+                        'menubar' => false,
+                        'statusbar' => false,
+                        'content_style' => 'body { font-size: 14px; } p { line-height: 1.35; margin: 0 0 8px; }',
+                    ]" />
                 </div>
                 <!-- Position -->
                 <div class="form-group">

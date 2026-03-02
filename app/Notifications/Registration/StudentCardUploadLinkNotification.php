@@ -38,12 +38,13 @@ class StudentCardUploadLinkNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $registration = Registration::findOrFail($this->registrationId);
+        $eventName = get_option('app_name', 'Event');
         $country = getFieldValue('country', $this->registrationId);
         $link = route('registration.student-card.form', $registration->key) . '?token=' . $registration->student_card_upload_token;
 
         if ($country == 'Serbia' || $country == 'Srbija') {
             return (new MailMessage)
-                ->subject('ENDOKRINOLOGIJA 2026 - dostava studentske kartice')
+                ->subject($eventName . ' - dostava studentske kartice')
                 ->greeting(' ')
                 ->line('Molimo Vas da dostavite studentsku karticu putem sledeceg linka:')
                 ->line(new HtmlString('<a href="' . $link . '">' . $link . '</a>'))
@@ -51,7 +52,7 @@ class StudentCardUploadLinkNotification extends Notification
         }
 
         return (new MailMessage)
-            ->subject('ENDOCRINOLOGY 2026 - student card upload')
+            ->subject($eventName . ' - student card upload')
             ->greeting(' ')
             ->line('Please upload your student card using the link below:')
             ->line(new HtmlString('<a href="' . $link . '">' . $link . '</a>'))

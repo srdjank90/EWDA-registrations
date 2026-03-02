@@ -1,0 +1,12 @@
+{
+  "name": "Payten Card Payment",
+  "slug": "payten-card-payment",
+  "description": "Card payment processing via Payten gateway.",
+  "version": "1.0.0",
+  "logo": "/assets/images/modules/payten-card-payment.svg",
+  "views": "resources/views",
+  "routes": [
+    "routes/web.php",
+    "routes/backend.php"
+  ]
+}

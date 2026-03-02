@@ -43,6 +43,7 @@ class FreeRegistrationNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $registration = Registration::findOrFail($this->registrationId);
+        $eventName = get_option('app_name', 'Event');
         $country = getFieldValue('country', $this->registrationId);
 
         $registrationFee = null;
@@ -75,10 +76,9 @@ class FreeRegistrationNotification extends Notification
                 $name .= ' ' . $value->value;
             }
             if ($value->name != 'payment_method' && $value->name != 'registration_fee_id') {
-
-                $exp = explode("/", $value->baseField->label);
-                $serV = $exp[1];
-                $engV = $exp[0];
+                $exp = array_map('trim', explode("/", (string) optional($value->baseField)->label));
+                $engV = $exp[0] ?? (string) $value->name;
+                $serV = $exp[1] ?? $engV;
                 $expValue = explode("/", $value->value);
                 if (count($expValue) == 2) {
                     $valueEng = $expValue[0];
@@ -103,38 +103,42 @@ class FreeRegistrationNotification extends Notification
 
         // Print registration fee
         if (isset($registrationFee) && $registrationFee->name && $registrationFee->name !== '') {
-            $fee = explode("|", $registrationFee->name);
+            $fee = array_map('trim', explode("|", (string) $registrationFee->name));
+            $feeEng = $fee[0] ?? '';
+            $feeSrb = $fee[1] ?? $feeEng;
             if ($country == 'Serbia' || $country == 'Srbija') {
-                $html .= '<p><b>Kotizacija</b>: ' . $fee[1] . '</p>';
+                $html .= '<p><b>Kotizacija</b>: ' . $feeSrb . '</p>';
             } else {
-                $html .= '<p><b>Registration Fee</b>: ' . $fee[0] . '</p>';
+                $html .= '<p><b>Registration Fee</b>: ' . $feeEng . '</p>';
             }
         }
 
         if ($country == 'Serbia' || $country == 'Srbija') {
             return (new MailMessage)
-                ->subject('ENDOKRINOLOGIJA 2026 potvrda registracije')
-                ->greeting('ENDOKRINOLOGIJA 2026 potvrda registracije')
+                ->subject($eventName . ' potvrda registracije')
+                ->greeting($eventName . ' potvrda registracije')
                 ->line('Poštovani/a ' . $title . " " . $name)
                 ->line('Hvala Vam na registraciji!')
                 ->line('Vaš ID kod registracije je: ' . $registration->key)
                 ->line('Vaša registracija je BESPLATNA i uspešno je završena.')
                 ->salutation(new HtmlString(
                     'Srdačan pozdrav, <br>
-                UVMPS/SASAP'
+                ' . e($eventName) . '
+                '
                 ))
                 ->line(new HtmlString($html));
         } else {
             return (new MailMessage)
-                ->subject('ENDOKRINOLOGIJA 2026 registration confirmation')
-                ->greeting('ENDOKRINOLOGIJA 2026 registration confirmation')
+                ->subject($eventName . ' registration confirmation')
+                ->greeting($eventName . ' registration confirmation')
                 ->line('Dear ' . $title . " " . $name)
                 ->line('Thank You for registering!')
                 ->line('Your Registration ID code is: ' . $registration->key)
                 ->line('Your registration is FREE and has been successfully completed.')
                 ->salutation(new HtmlString(
                     'King regards, <br>
-                UVMPS/SASAP'
+                ' . e($eventName) . '
+                '
                 ))
                 ->line(new HtmlString($html));
         }

@@ -13,7 +13,7 @@ class PermissionSeeder extends Seeder
      */
     public function run(): void
     {
-        DB::table('permissions')->insert([
+        $permissions = [
             ['name' => 'user-view', 'description' => 'View Users'],
             ['name' => 'user-create', 'description' => 'Create users for system'],
             ['name' => 'user-edit', 'description' => 'Update user data in system'],
@@ -22,6 +22,16 @@ class PermissionSeeder extends Seeder
             ['name' => 'roles', 'description' => 'Manage Roles'],
             ['name' => 'registration-fees', 'description' => 'Manage Registration Fees'],
             ['name' => 'registrations-setup', 'description' => 'Manage Registration Setup'],
-        ]);
+            ['name' => 'registration-settings', 'description' => 'Manage registration settings'],
+            ['name' => 'payment-methods', 'description' => 'Manage payment methods'],
+            ['name' => 'manage-modules', 'description' => 'Manage application modules'],
+        ];
+
+        foreach ($permissions as $permission) {
+            DB::table('permissions')->updateOrInsert(
+                ['name' => $permission['name']],
+                ['description' => $permission['description']]
+            );
+        }
     }
 }

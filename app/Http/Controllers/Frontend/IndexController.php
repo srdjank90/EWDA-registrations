@@ -10,14 +10,13 @@ use App\Models\RegistrationFee;
 use App\Models\RegistrationSection;
 use App\Models\RegistrationSectionField;
 use App\Models\RegistrationSectionFieldValue;
-use App\Modules\CardPayment\CardPayment;
+use App\Modules\PaytenCardPayment\PaytenCardPaymentService;
 use App\Notifications\Membership\BankMembershipInvoiceNotification;
 use App\Notifications\Membership\BankMembershipNotification;
 use App\Notifications\Registration\BankRegistrationInvoiceNotification;
 use App\Notifications\Registration\BankRegistrationNotification;
-use App\Notifications\Registration\CardFailureRegistrationNotification;
-use App\Notifications\Registration\CardSuccessRegistrationNotification;
 use App\Notifications\Registration\FreeRegistrationNotification;
+use Carbon\Carbon;
 use DateTime;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -30,7 +29,9 @@ class IndexController extends FrontendController
     public function index()
     {
         $sections = RegistrationSection::with(['fields' => function ($query) {
-            $query->where('for_fees', false);
+            $query->where('for_fees', false)
+                ->where('active', true)
+                ->where('display_registration_view', true);
         }])->orderBy('position', 'asc')->get();
         $registrationFees = RegistrationFee::all();
         return view('frontend.index', compact(['sections', 'registrationFees']));
@@ -38,13 +39,13 @@ class IndexController extends FrontendController
 
     public function membership()
     {
-        return view('frontend.membership');
+        return view('membership::frontend.membership');
     }
 
     public function membershipReview($key)
     {
         $membership = Membership::where('key', $key)->first();
-        return view('frontend.membership.review', compact('membership'));
+        return view('membership::frontend.membership.review', compact('membership'));
     }
 
     public function membershipSubmit(Request $request)
@@ -103,11 +104,19 @@ class IndexController extends FrontendController
         // Send notification with Invoice instructions
         Notification::route('mail', $emails)->notify(new BankMembershipInvoiceNotification($membership->id));
 
-        return view('frontend.membership.bank.success', compact('membership'));
+        return view('membership::frontend.membership.bank.success', compact('membership'));
     }
 
     public function registrationSubmit(Request $request)
     {
+        $eventDateValue = get_option('event_date');
+        if ($eventDateValue) {
+            $eventDate = Carbon::parse($eventDateValue)->startOfDay();
+            if (Carbon::today()->gt($eventDate)) {
+                return redirect()->route('index')->withErrors(['Registration period is closed.']);
+            }
+        }
+
         $data = $request->except(array_keys($request->files->all()));
 
         // Go trough all request data and check is value array, if it's array convert it to commaseparated string
@@ -117,14 +126,27 @@ class IndexController extends FrontendController
             }
         }
 
+        $selectedFeeId = (string) ($data['registration_fee_id'] ?? '');
+        $selectedCountry = (string) ($data['country'] ?? '');
+        if ($selectedFeeId !== '' && !$this->isRegistrationFeeAllowedForCountry($selectedFeeId, $selectedCountry)) {
+            return redirect()
+                ->route('index')
+                ->withInput()
+                ->withErrors(['registration_fee_id' => 'Selected registration fee is not available for the selected country.']);
+        }
+
         // Prepare data for registration and store registration
         $paymentMethod = PaymentMethod::find($request->payment_method_id);
+        $paymentTextRaw = (string) ($data['price_text_reg'] ?? '');
+        $paymentTextDecoded = html_entity_decode($paymentTextRaw, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        // Handle doubly-encoded entities like "&amp;euro;".
+        $paymentText = html_entity_decode($paymentTextDecoded, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         $registration = Registration::create([
             'key' => 'TEMP-' . Str::uuid(),
             'status' => 'Submitted',
             'price' => $data['total_price_reg'] ?? 0,
-            'payment_text' => $data['price_text_reg'] ?? '',
+            'payment_text' => $paymentText,
             'payment_method_id' => $paymentMethod ? $paymentMethod->id : null,
             'payment_method_type' => $paymentMethod ? $paymentMethod->type : 'free'
         ]);
@@ -176,6 +198,53 @@ class IndexController extends FrontendController
         return redirect()->route('registration.review', $uKey);
     }
 
+    private function isRegistrationFeeAllowedForCountry(string $feeId, string $country): bool
+    {
+        $fee = RegistrationFee::find($feeId);
+        if (!$fee) {
+            return false;
+        }
+
+        if (!$this->isRegionalLowerIncomeCountry($country)) {
+            return true;
+        }
+
+        $feeName = mb_strtolower(registration_primary_text((string) $fee->name));
+        $allowedFragments = [
+            'participant from regional lower income countries',
+            'virtual participant',
+            'virtual student',
+            'accompanying person',
+            'keynote speaker',
+            'invited speaker',
+            'official guest',
+            'local organizing committee',
+        ];
+
+        foreach ($allowedFragments as $fragment) {
+            if (str_contains($feeName, $fragment)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function isRegionalLowerIncomeCountry(string $country): bool
+    {
+        $normalized = mb_strtolower(trim(str_replace('*', '', $country)));
+
+        return in_array($normalized, [
+            'albania',
+            'bosnia and herzegovina',
+            'kosovo',
+            'montenegro',
+            'north macedonia',
+            'serbia',
+            'srbija',
+        ], true);
+    }
+
     public function review($key)
     {
         $registration = Registration::with(['fields'])->where('key', $key)->first();
@@ -193,8 +262,14 @@ class IndexController extends FrontendController
         }
 
         $fieldValues = RegistrationSectionFieldValue::with('baseField')->where('registration_id', $registration->id)->get();
+        $sectionIds = $fieldValues
+            ->map(fn($value) => optional($value->baseField)->registration_section_id)
+            ->filter()
+            ->unique()
+            ->values();
+        $sectionNames = RegistrationSection::whereIn('id', $sectionIds)->pluck('name', 'id');
 
-        return view('frontend.review', compact('registration', 'paymentMethod', 'registrationFee', 'fieldValues'));
+        return view('frontend.review', compact('registration', 'paymentMethod', 'registrationFee', 'fieldValues', 'sectionNames'));
     }
 
     public function studentCardForm(Request $request, $key)
@@ -259,6 +334,10 @@ class IndexController extends FrontendController
 
     public function terms()
     {
+        if (module_active('terms-and-conditions') && \Route::has('module.terms-and-conditions.page')) {
+            return redirect()->route('module.terms-and-conditions.page');
+        }
+
         return view('frontend.terms');
     }
 
@@ -267,17 +346,26 @@ class IndexController extends FrontendController
      */
     public function confirmRegistration($key)
     {
-        $registration = Registration::where('key', $key)->first();
+        $registration = Registration::where('key', $key)->firstOrFail();
 
         $feeIdField = RegistrationSectionFieldValue::where('registration_id', $registration->id)->where('name', 'registration_fee_id')->first();
         $emailField = RegistrationSectionFieldValue::where('registration_id', $registration->id)->where('name', 'email')->first();
+        $registrationFee = null;
         if ($feeIdField) {
             $registrationFee = RegistrationFee::find($feeIdField->value);
         }
 
+        if (!$emailField || trim((string) $emailField->value) === '') {
+            return redirect()
+                ->route('registration.review', $registration->key)
+                ->with('error', 'Registration email is missing. Please contact support.');
+        }
+
+        $price = (float) $registration->price;
+        $isFreePrice = $price <= 0.0;
 
         // Payment is FREE
-        if ((isset($registrationFee) && !$registrationFee->with_payment && !$registration->price > 0) || !$registration->price > 0) {
+        if ($isFreePrice) {
             $registration->status = 'Completed';
             // Send notification for registration to user
             $emails = [$emailField->value, get_option('email_copy', 'srdjank90@gmail.com')];
@@ -293,21 +381,30 @@ class IndexController extends FrontendController
             return view('frontend.registration.free.success', compact('registration'));
         }
 
-        // Payment is BANK
-        // TODO: Make this section dynamic based on table payment methods
-        if ($registration->payment_method_type === 'bank-transfer') {
+        $paymentMethod = PaymentMethod::find($registration->payment_method_id);
+        if (!$paymentMethod || !$paymentMethod->is_active) {
+            return redirect()
+                ->route('registration.review', $registration->key)
+                ->with('error', 'Selected payment method is currently unavailable.');
+        }
+
+        if ($paymentMethod->type === 'bank-transfer') {
             return redirect()->route('registration.payment.bank', $key);
         }
 
-        // Payment is CARD
-        // TODO: Make this section dynamic based on table payment methods
-        /* if ($registration->payment_method_type === 'card-transfer') {
-            $cardPayment = new CardPayment();
-            $hppPage = $cardPayment->registrationCardPay($registration);
+        if ($paymentMethod->type === 'card-transfer') {
+            $paytenCardPaymentService = app(PaytenCardPaymentService::class);
+            session(['card_payment_registration_key' => $registration->key]);
+            $hppPage = $paytenCardPaymentService->createRegistrationPaymentSessionUrl($registration);
             $registration->status = 'Pending';
             $registration->save();
+
             return redirect($hppPage);
-        } */
+        }
+
+        return redirect()
+            ->route('registration.review', $registration->key)
+            ->with('error', 'Selected payment method is not supported.');
     }
 
     // Bank payment
@@ -343,54 +440,6 @@ class IndexController extends FrontendController
     }
 
     /**
-     * Payment Card Callback
-     * This function catches response from Card payment and redirect
-     * User based on response from payment processor
-     */
-    public function paymentCardCallback(Request $request)
-    {
-        if ($request->responseCode !== '00') {
-            return $this->paymentCardFailure($request);
-        } else {
-            return $this->paymentCardSuccess($request);
-        }
-    }
-
-    /**
-     * Payment Card Failure
-     * This function is triggered when Card payment is failed, notification
-     * is sent to User
-     */
-    public function paymentCardFailure($request)
-    {
-        $transaction = $request->all();
-        $registration = Registration::where('key', $transaction['customerId'])->first();
-        $registration->status = 'Payment Fail';
-        $registration->save();
-        $email = getFieldValue('email', $registration->id);
-        $emails = [$email, get_option('email_copy', 'srdjank90@gmail.com')];
-        Notification::route('mail', $emails)->notify(new CardFailureRegistrationNotification($transaction, $registration));
-        return view('frontend.registration.card.failure', compact('transaction', 'registration'));
-    }
-
-    /**
-     * Payment Card Success
-     * This function is triggered when Card payment is success, notification
-     * is sent to User
-     */
-    public function paymentCardSuccess($request)
-    {
-        $transaction = $request->all();
-        $registration = Registration::where('key', $transaction['customerId'])->first();
-        $registration->status = 'Completed';
-        $registration->save();
-        $email = getFieldValue('email', $registration->id);
-        $emails = [$email, get_option('email_copy', 'srdjank90@gmail.com')];
-        Notification::route('mail', $emails)->notify(new CardSuccessRegistrationNotification($transaction, $registration));
-        return view('frontend.registration.card.success', compact('transaction', 'registration'));
-    }
-
-    /**
      * Cancel Registration
      * When user is on review screen he has an option to cancel registration
      * Registration then will be removed from Database with all registration fields
@@ -402,4 +451,5 @@ class IndexController extends FrontendController
         $registration->delete();
         return redirect()->route('index');
     }
+
 }

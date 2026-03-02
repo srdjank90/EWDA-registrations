@@ -18,7 +18,8 @@ class Registration extends Model
         'payment_method_id',
         'payment_method_type',
         'sent_confirmation_email',
-        'sent_invoice_email'
+        'sent_invoice_email',
+        'reminder_sent_at',
     ];
 
     protected $appends = ['price_vat', 'price_rsd_vat'];

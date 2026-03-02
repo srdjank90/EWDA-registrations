@@ -41,6 +41,10 @@ class RegistrationFeeController extends Controller
             'text_early' => $request->text_early,
             'price_early_vat' => $request->price_early_vat,
             'text_early_vat' => $request->text_early_vat,
+            'price_regular' => $request->price_regular,
+            'text_regular' => $request->text_regular,
+            'price_regular_vat' => $request->price_regular_vat,
+            'text_regular_vat' => $request->text_regular_vat,
             'price_late' => $request->price_late,
             'text_late' => $request->text_late,
             'price_late_vat' => $request->price_late_vat,
@@ -84,6 +88,10 @@ class RegistrationFeeController extends Controller
             'text_early' => $request->text_early,
             'price_early_vat' => $request->price_early_vat,
             'text_early_vat' => $request->text_early_vat,
+            'price_regular' => $request->price_regular,
+            'text_regular' => $request->text_regular,
+            'price_regular_vat' => $request->price_regular_vat,
+            'text_regular_vat' => $request->text_regular_vat,
             'price_late' => $request->price_late,
             'text_late' => $request->text_late,
             'price_late_vat' => $request->price_late_vat,
@@ -108,7 +116,7 @@ class RegistrationFeeController extends Controller
     public function settings()
     {
         $sectionFields = RegistrationSectionField::all();
-        $settingsArray = ['registrations_late_start_date', 'registrations_fee_global_js'];
+        $settingsArray = ['registrations_fee_global_js'];
         $settings = array_combine($settingsArray, array_map('get_option', $settingsArray));
         return view('backend.registrations.fees.settings', compact('sectionFields', 'settings'));
     }

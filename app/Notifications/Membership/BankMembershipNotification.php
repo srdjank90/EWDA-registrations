@@ -38,13 +38,14 @@ class BankMembershipNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $membership = Membership::findOrFail($this->membershipId);
+        $eventName = get_option('app_name', 'Event');
 
         $html = '';
         if ($membership->country != 'Serbia' && $membership->country != 'Srbija') {
             $html = get_option('email_template_membership_confirmation_en', '');
             $html = parseMembershipEmailTemplate($html, $this->membershipId);
             return (new MailMessage)
-                ->subject('UVMPS/SASAP membership 2026')
+                ->subject($eventName . ' membership 2026')
                 ->greeting(' ')
                 ->salutation(new HtmlString(
                     ' '
@@ -54,7 +55,7 @@ class BankMembershipNotification extends Notification
             $html = get_option('email_template_membership_confirmation_sr', '');
             $html = parseMembershipEmailTemplate($html, $this->membershipId);
             return (new MailMessage)
-                ->subject('UVMPS/SASAP članarina 2026')
+                ->subject($eventName . ' članarina 2026')
                 ->greeting(' ')
                 ->salutation(new HtmlString(
                     ' '

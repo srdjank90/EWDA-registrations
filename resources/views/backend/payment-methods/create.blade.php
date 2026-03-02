@@ -10,7 +10,10 @@
                 <p class="page-desc">Create new payment method and manage</p>
             </div>
             <div class="page-header-actions">
-
+                <a href="javascript:void(0)" class="btn btn-default btn-icon back-circle-btn history-back-btn"
+                    data-fallback="{{ route('backend.paymentmethods.index') }}" aria-label="Back">
+                    <i class="fa-solid fa-arrow-left"></i>
+                </a>
             </div>
         </div>
         <form action="{{ route('backend.paymentmethods.store') }}" method="POST">

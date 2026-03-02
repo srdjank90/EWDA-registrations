@@ -8,6 +8,7 @@ use App\Models\Registration;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class DashboardController extends Controller
 {
@@ -16,6 +17,8 @@ class DashboardController extends Controller
         $weekStart = $request->input('week_start') ? Carbon::parse($request->input('week_start')) : Carbon::now();
         $weekStart = $weekStart->startOfWeek(Carbon::MONDAY);
         $weekEnd = $weekStart->copy()->addDays(6)->endOfDay();
+
+        $membershipModuleActive = module_active('membership') && Schema::hasTable('memberships');
 
         $data = [
             'registrations5daysCount' => $this->getRegistrations5DaysCount(),
@@ -30,8 +33,9 @@ class DashboardController extends Controller
             'latestRegistrations' => $this->getLatestRegistrationsSummary(),
             'pendingRegistrationsCount' => Registration::where('status', 'Pending')->count(),
             'completedRegistrationsCount' => Registration::where('status', 'Completed')->count(),
-            'pendingMembershipsCount' => Membership::where('status', 'Pending')->count(),
-            'completedMembershipsCount' => Membership::where('status', 'Completed')->count(),
+            'pendingMembershipsCount' => $membershipModuleActive ? Membership::where('status', 'Pending')->count() : 0,
+            'completedMembershipsCount' => $membershipModuleActive ? Membership::where('status', 'Completed')->count() : 0,
+            'membershipModuleActive' => $membershipModuleActive,
         ];
         return view('backend.dashboard', compact('data'));
     }

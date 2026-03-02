@@ -30,6 +30,9 @@ class MembershipExport implements FromQuery, WithHeadings, ShouldAutoSize, WithM
         if (!empty($this->filters['date_from']) && !empty($this->filters['date_to'])) {
             $query->whereBetween('created_at', [$this->filters['date_from'] . ' 00:00:00', $this->filters['date_to'] . ' 23:59:59']);
         }
+        if (!empty($this->filters['paid_from']) && !empty($this->filters['paid_to'])) {
+            $query->whereBetween('paid_at', [$this->filters['paid_from'] . ' 00:00:00', $this->filters['paid_to'] . ' 23:59:59']);
+        }
 
         if (!empty($this->filters['search'])) {
             $searchTerm = $this->filters['search'];

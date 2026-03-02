@@ -28,7 +28,11 @@
             return 'data:image/' . $type . ';base64,' . base64_encode($data);
         }
         
-        $base64Image = getImageBase64('https://login.sasap.org.rs/assets/images/banner.png');
+        $logoPath = (string) get_option('app_logo', '/assets/images/all-logo.png');
+        $logoUrl = str_starts_with($logoPath, 'http://') || str_starts_with($logoPath, 'https://')
+            ? $logoPath
+            : url($logoPath);
+        $base64Image = getImageBase64($logoUrl);
         @endphp
         <img src="{{ $base64Image }}" style="width: 250px;">
         {!! $html !!}

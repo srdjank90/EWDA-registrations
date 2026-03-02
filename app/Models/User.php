@@ -54,7 +54,10 @@ class User extends Authenticatable
 
     public function hasRole($role)
     {
-        return $this->roles->contains('name', $role);
+        $target = mb_strtolower(trim((string) $role));
+        return $this->roles->contains(function ($assignedRole) use ($target) {
+            return mb_strtolower(trim((string) $assignedRole->name)) === $target;
+        });
     }
 
     public function hasPermission($permission)

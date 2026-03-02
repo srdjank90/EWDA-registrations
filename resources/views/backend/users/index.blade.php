@@ -1,48 +1,52 @@
 @extends('backend.layout.layout')
 
 @section('page')
-<div>
-    <h1>User List</h1>
-    <a href="{{ route('backend.users.create') }}">Create user</a>
-
-    @if(session('success'))
-        <div class="alert alert-success">
-            {{ session('success') }}
+    <div>
+        <div class="page-header">
+            <div class="page-header-content">
+                <div class="page-title">Users</div>
+                <p class="page-desc">Manage all backend users and their roles.</p>
+            </div>
+            <div class="page-header-actions">
+                <a href="{{ route('backend.users.create') }}" class="btn btn-primary"><i class="fa-solid fa-plus"></i>
+                    Create user</a>
+            </div>
         </div>
-    @endif
 
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Role</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach($users as $user)
-                <tr>
-                    <td>{{ $user->name }}</td>
-                    <td>{{ $user->email }}</td>
-                    <td>
-                        {{ $user->roles->pluck('name')->join(', ') }}
-                    </td>
-                    <td>
-                        <a href="{{ route('backend.users.edit', $user) }}" class="btn btn-warning">Edit</a>
-                        @if ($user->id != auth()->user()->id)
-                        <form action="{{ route('backend.users.destroy', $user) }}" method="POST" style="display:inline;">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="btn btn-danger" onclick="return confirm('Are you sure you want to delete this user?');">Delete</button>
-                        </form>
+        @if (session('success'))
+            <div class="alert alert-success">
+                {{ session('success') }}
+            </div>
+        @endif
 
-                        @endif
-
-                    </td>
-                </tr>
-            @endforeach
-        </tbody>
-    </table>
-</div>
+        <div class="content-box">
+            <x-backend.table :rows="$users" empty-text="No users found." :columns="[
+                ['label' => 'Name'],
+                ['label' => 'Email'],
+                ['label' => 'Role'],
+                ['label' => 'Actions', 'class' => 'text-end', 'width' => '170'],
+            ]">
+                @foreach ($users as $user)
+                    <tr>
+                        <td>{{ $user->name }}</td>
+                        <td>{{ $user->email }}</td>
+                        <td>{{ $user->roles->pluck('name')->join(', ') }}</td>
+                        <td class="text-end">
+                            <a href="{{ route('backend.users.edit', $user) }}" class="btn btn-icon"
+                                title="Edit user"><i class="fa-solid fa-pencil"></i></a>
+                            @if ($user->id != auth()->user()->id)
+                                <form action="{{ route('backend.users.destroy', $user) }}" method="POST" style="display:inline;">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-icon"
+                                        onclick="return confirm('Are you sure you want to delete this user?');"
+                                        title="Delete user"><i class="fa-regular fa-trash-can"></i></button>
+                                </form>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+            </x-backend.table>
+        </div>
+    </div>
 @endsection

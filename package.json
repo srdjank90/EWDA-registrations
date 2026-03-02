@@ -2,7 +2,7 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "build": "vite build",
+        "build": "vite build && rm -rf public/build && cp -R public_html/build public/build",
         "dev": "vite"
     },
     "devDependencies": {

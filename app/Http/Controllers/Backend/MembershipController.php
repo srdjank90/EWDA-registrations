@@ -31,6 +31,23 @@ class MembershipController extends Controller
         if ($request->has('date_from') && $request->has('date_to') && !empty($request->date_from) && !empty($request->date_to)) {
             $query->whereBetween('created_at', [$request->date_from . ' 00:00:00', $request->date_to . ' 23:59:59']);
         }
+        if ($request->filled('date_from') && !$request->filled('date_to')) {
+            $query->where('created_at', '>=', $request->date_from . ' 00:00:00');
+        }
+        if (!$request->filled('date_from') && $request->filled('date_to')) {
+            $query->where('created_at', '<=', $request->date_to . ' 23:59:59');
+        }
+
+        // Payment date range
+        if ($request->filled('paid_from') && $request->filled('paid_to')) {
+            $query->whereBetween('paid_at', [$request->paid_from . ' 00:00:00', $request->paid_to . ' 23:59:59']);
+        }
+        if ($request->filled('paid_from') && !$request->filled('paid_to')) {
+            $query->where('paid_at', '>=', $request->paid_from . ' 00:00:00');
+        }
+        if (!$request->filled('paid_from') && $request->filled('paid_to')) {
+            $query->where('paid_at', '<=', $request->paid_to . ' 23:59:59');
+        }
 
         // Search: Include dynamic fields in search
         if ($request->has('search') && !empty($request->search)) {
@@ -45,7 +62,7 @@ class MembershipController extends Controller
 
         $memberships = $query->paginate($perPage)->appends($request->all());
 
-        return view('backend.memberships.index', compact('memberships'));
+        return view('membership::backend.memberships.index', compact('memberships'));
     }
 
     /**
@@ -78,7 +95,7 @@ class MembershipController extends Controller
     public function edit(string $id)
     {
         $membership = Membership::findOrFail($id);
-        return view('backend.memberships.edit', compact('membership'));
+        return view('membership::backend.memberships.edit', compact('membership'));
     }
 
     /**
@@ -124,7 +141,7 @@ class MembershipController extends Controller
 
     public function export(Request $request)
     {
-        $filters = $request->only(['status', 'date_from', 'date_to', 'search']);
+        $filters = $request->only(['status', 'date_from', 'date_to', 'paid_from', 'paid_to']);
         $timestamp = Carbon::now()->format('d_m_Y_His');
         $fileName = "memberships_{$timestamp}.xlsx";
         return Excel::download(new MembershipExport($filters), $fileName);
@@ -146,17 +163,16 @@ class MembershipController extends Controller
 
     public function settings()
     {
-        $membershipsSettings = get_options_by_prefix('memberships_');
-        return view('backend.memberships.settings', compact('membershipsSettings'));
+        return redirect()->route('module.membership.settings', ['tab' => 'main']);
     }
 
     public function settingsSave(Request $request)
     {
-        $request->except('_token');
-        foreach ($request->all() as $key => $value) {
+        foreach ($request->except('_token') as $key => $value) {
             update_option($key, $value);
         }
-        return redirect()->back()->with('success', 'Changes saved successfully.');
+        return redirect()->route('module.membership.settings', ['tab' => 'main'])
+            ->with('success', 'Membership module main settings saved.');
     }
 
     public function sendInvoice(string $id)

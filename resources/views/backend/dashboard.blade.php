@@ -29,7 +29,6 @@
                                     <form method="GET" action="{{ route('backend.dashboard') }}" class="d-flex gap-2">
                                         <input type="date" class="form-control" name="week_start"
                                             value="{{ $data['weekStart'] }}">
-                                        <button type="submit" class="btn btn-default">Apply</button>
                                     </form>
                                     <a class="btn btn-default"
                                         href="{{ route('backend.dashboard', ['week_start' => \Carbon\Carbon::parse($data['weekStart'])->addWeek()->toDateString()]) }}">
@@ -87,40 +86,48 @@
                             </div>
                         </div>
                     </div>
-                    <div class="col-6">
-                        <div class="content-box" style="padding: 10px; margin: 0;">
-                            <div class="dashboard-widget">
-                                <div class="widget-header" style="margin-bottom: 8px; justify-content: center;">
-                                    <div class="widget-title" style="font-size: 13px; color: #f39c12; text-align: center;">
-                                        <i class="fa-regular fa-id-card me-2"></i> Pending memberships
+                    @if ($data['membershipModuleActive'])
+                        <div class="col-6">
+                            <div class="content-box" style="padding: 10px; margin: 0;">
+                                <div class="dashboard-widget">
+                                    <div class="widget-header" style="margin-bottom: 8px; justify-content: center;">
+                                        <div class="widget-title"
+                                            style="font-size: 13px; color: #f39c12; text-align: center;">
+                                            <i class="fa-regular fa-id-card me-2"></i> Pending memberships
+                                        </div>
                                     </div>
-                                </div>
-                                <div class="widget-body" style="justify-content: center;">
-                                    <div class="widget-value" style="font-size: 22px; color: #f39c12; text-align: center;">
-                                        <span class="count-up" data-count="{{ $data['pendingMembershipsCount'] }}">0</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-6">
-                        <div class="content-box" style="padding: 10px; margin: 0;">
-                            <div class="dashboard-widget">
-                                <div class="widget-header" style="margin-bottom: 8px; justify-content: center;">
-                                    <div class="widget-title" style="font-size: 13px; color: #27ae60; text-align: center;">
-                                        <i class="fa-solid fa-user-group me-2"></i> Members
-                                    </div>
-                                </div>
-                                <div class="widget-body" style="justify-content: center;">
-                                    <div class="widget-value" style="font-size: 22px; color: #27ae60; text-align: center;">
-                                        <span class="count-up" data-count="{{ $data['completedMembershipsCount'] }}">0</span>
+                                    <div class="widget-body" style="justify-content: center;">
+                                        <div class="widget-value"
+                                            style="font-size: 22px; color: #f39c12; text-align: center;">
+                                            <span class="count-up"
+                                                data-count="{{ $data['pendingMembershipsCount'] }}">0</span>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
+                        <div class="col-6">
+                            <div class="content-box" style="padding: 10px; margin: 0;">
+                                <div class="dashboard-widget">
+                                    <div class="widget-header" style="margin-bottom: 8px; justify-content: center;">
+                                        <div class="widget-title"
+                                            style="font-size: 13px; color: #27ae60; text-align: center;">
+                                            <i class="fa-solid fa-user-group me-2"></i> Members
+                                        </div>
+                                    </div>
+                                    <div class="widget-body" style="justify-content: center;">
+                                        <div class="widget-value"
+                                            style="font-size: 22px; color: #27ae60; text-align: center;">
+                                            <span class="count-up"
+                                                data-count="{{ $data['completedMembershipsCount'] }}">0</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    @endif
                 </div>
-                <div class="content-box">
+                <div class="content-box" style="margin-top: 18px; padding-top: 14px; border-top: 2px solid #eef2f7;">
                     <div class="dashboard-widget">
                         <div class="widget-header">
                             <div class="widget-title">Latest registrations</div>

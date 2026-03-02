@@ -39,7 +39,10 @@ class RegistrationInvoiceNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $registration = Registration::findOrFail($this->registrationId);
+        $eventName = get_option('app_name', 'Event');
         $country = getFieldValue('country', $this->registrationId);
+        $attachInvoicePdf = (bool) get_option('attach_pdf_invoice_template', 0);
+
         if ($country == 'Serbia' || $country == 'Srbija') {
             $html = get_option('invoice_notification_rs_html', '');
         } else {
@@ -48,30 +51,40 @@ class RegistrationInvoiceNotification extends Notification
 
         $html = parseInvoiceTemplate($html, $this->registrationId);
 
-        $pdf = Pdf::loadView('frontend.pdf.registration.invoice', ['html' => $html])->output();
-
         if ($country == 'Serbia' || $country == 'Srbija') {
-            return (new MailMessage)
-                ->subject('ENDOKRINOLOGIJA 2026 račun')
+            $mail = (new MailMessage)
+                ->subject($eventName . ' račun')
                 ->greeting(' ')
                 ->salutation(new HtmlString(
                     ' '
                 ))
-                ->attachData($pdf, $registration->key . '-invoice.pdf', [
-                    'mime' => 'application/pdf',
-                ])
                 ->line(new HtmlString($html));
+
+            if ($attachInvoicePdf) {
+                $pdf = Pdf::loadView('frontend.pdf.registration.invoice', ['html' => $html])->output();
+                $mail->attachData($pdf, $registration->key . '-invoice.pdf', [
+                    'mime' => 'application/pdf',
+                ]);
+            }
+
+            return $mail;
         } else {
-            return (new MailMessage)
-                ->subject('ENDOCRINOLOGY 2026 invoice')
+            $mail = (new MailMessage)
+                ->subject($eventName . ' invoice')
                 ->greeting(' ')
                 ->salutation(new HtmlString(
                     ' '
                 ))
-                ->attachData($pdf, $registration->key . '-invoice.pdf', [
-                    'mime' => 'application/pdf',
-                ])
                 ->line(new HtmlString($html));
+
+            if ($attachInvoicePdf) {
+                $pdf = Pdf::loadView('frontend.pdf.registration.invoice', ['html' => $html])->output();
+                $mail->attachData($pdf, $registration->key . '-invoice.pdf', [
+                    'mime' => 'application/pdf',
+                ]);
+            }
+
+            return $mail;
         }
     }
 

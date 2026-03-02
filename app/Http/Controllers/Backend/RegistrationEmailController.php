@@ -11,18 +11,16 @@ class RegistrationEmailController extends Controller
 {
     public function index()
     {
-        $registrationEmails = get_options_by_prefix('bank_invoice', 'invoice');
-        $emailCopy = get_option('email_copy');
-        return view('backend.registrations.emails.index', compact('registrationEmails', 'emailCopy'));
+        return redirect()->route('backend.registrations.settings', ['tab' => 'email-settings']);
     }
 
     public function save(Request $request)
     {
-        $request->except('_token');
-        foreach ($request->all() as $key => $value) {
+        foreach ($request->except('_token') as $key => $value) {
             update_option($key, $value);
         }
 
-        return redirect()->back()->with('success', 'Changes saved successfully.');
+        return redirect()->route('backend.registrations.settings', ['tab' => 'email-settings'])
+            ->with('success', 'Changes saved successfully.');
     }
 }

@@ -39,6 +39,7 @@ class MembershipInvoiceNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $membership = Membership::findOrFail($this->membershipId);
+        $eventName = get_option('app_name', 'Event');
 
         if ($membership->country == 'Serbia' || $membership->country == 'Srbija') {
             $html = get_option('email_template_membership_invoice_paid_sr', '');
@@ -58,7 +59,7 @@ class MembershipInvoiceNotification extends Notification
                     $html .= '<br><br><strong>Datum plaćanja:</strong> [$payment_date]';
                 }
             }
-            $subject = 'UVMPS/SASAP račun za članarinu 2026';
+            $subject = $eventName . ' račun za članarinu 2026';
         } else {
             $html = get_option('email_template_membership_invoice_paid_en', '');
             if (empty($html)) {
@@ -77,12 +78,12 @@ class MembershipInvoiceNotification extends Notification
                     $html .= '<br><br><strong>Payment date:</strong> [$payment_date]';
                 }
             }
-            $subject = 'UVMPS/SASAP membership invoice 2026';
+            $subject = $eventName . ' membership invoice 2026';
         }
 
         $html = parseMembershipEmailTemplate($html, $this->membershipId);
 
-        $pdf = Pdf::loadView('frontend.pdf.membership.invoice', ['html' => $html])->output();
+        $pdf = Pdf::loadView('membership::frontend.pdf.membership.invoice', ['html' => $html])->output();
 
         return (new MailMessage)
             ->subject($subject)

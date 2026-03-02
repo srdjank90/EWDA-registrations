@@ -28,6 +28,7 @@ return new class extends Migration
             $table->string('input_type')->default('text');
             $table->string('class')->nullable();
             $table->text('options')->nullable();
+            $table->json('setup')->nullable();
             $table->text('predefined_content')->nullable();
             $table->text('conditions_js')->nullable();
             $table->integer('position')->default(0);

@@ -14,9 +14,12 @@ return new class extends Migration
         Schema::create('payment_methods', function (Blueprint $table) {
             $table->id();
             $table->string('name');
+            $table->string('type')->default('bank-transfer');
             $table->string('info')->nullable();
             $table->text('description')->nullable();
             $table->string('mode')->default('testing');
+            $table->string('module')->default('core');
+            $table->boolean('is_active')->default(true);
             $table->timestamps();
         });
     }

@@ -38,13 +38,14 @@ class BankMembershipInvoiceNotification extends Notification
     {
 
         $membership = Membership::findOrFail($this->membershipId);
+        $eventName = get_option('app_name', 'Event');
 
         $html = '';
         if ($membership->country != 'Serbia' && $membership->country != 'Srbija') {
             $html = get_option('email_template_membership_invoice_en', '');
             $html = parseMembershipEmailTemplate($html, $this->membershipId);
             return (new MailMessage)
-                ->subject('UVMPS/SASAP membership invoice 2026')
+                ->subject($eventName . ' membership invoice 2026')
                 ->greeting(' ')
                 ->salutation(new HtmlString(
                     ' '
@@ -54,7 +55,7 @@ class BankMembershipInvoiceNotification extends Notification
             $html = get_option('email_template_membership_invoice_sr', '');
             $html = parseMembershipEmailTemplate($html, $this->membershipId);
             return (new MailMessage)
-                ->subject('UVMPS/SASAP predračun za članarinu 2026')
+                ->subject($eventName . ' predračun za članarinu 2026')
                 ->greeting(' ')
                 ->salutation(new HtmlString(
                     ' '

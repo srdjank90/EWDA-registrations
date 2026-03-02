@@ -37,6 +37,7 @@
                             <th>#</th>
                             <th>Name</th>
                             <th>Early</th>
+                            <th>Regular</th>
                             <th>Late</th>
                             <th>Payment</th>
                             <th width="70"></th>
@@ -51,6 +52,12 @@
                                     <span>{{ $fee->text_early }} 
                                     @if ($fee->text_early_vat != '')
                                         <i class="fa-solid fa-hand-holding-dollar" data-bs-toggle="tooltip" data-bs-placement="top" title="With VAT: {{ $fee->text_early_vat }}"></i></span> 
+                                    @endif
+                                </td>
+                                <td> 
+                                    <span>{{ $fee->text_regular }} 
+                                    @if ($fee->text_regular_vat != '')
+                                        <i class="fa-solid fa-hand-holding-dollar" data-bs-toggle="tooltip" data-bs-placement="top" title="With VAT: {{ $fee->text_regular_vat }}"></i></span> 
                                     @endif
                                 </td>
                                 <td> 

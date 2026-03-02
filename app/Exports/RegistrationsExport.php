@@ -4,7 +4,10 @@ namespace App\Exports;
 
 use App\Models\Registration;
 use App\Models\RegistrationFee;
-use Illuminate\Support\Facades\Log;
+use App\Models\RegistrationSection;
+use App\Models\RegistrationSectionField;
+use App\Models\PaymentMethod;
+use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
@@ -12,16 +15,30 @@ use Maatwebsite\Excel\Concerns\WithMapping;
 
 class RegistrationsExport implements FromQuery, WithHeadings, ShouldAutoSize, WithMapping
 {
-    protected $filters;
+    public const OPTION_KEY = 'registrations_export_columns_setup';
 
-    public function __construct(array $filters)
+    protected $filters;
+    protected $columns;
+    private array $columnsByKey = [];
+    private ?array $fieldDefinitionsByName = null;
+    private ?array $registrationFeesById = null;
+    private ?array $paymentMethodsById = null;
+
+    public function __construct(array $filters, ?array $columns = null)
     {
         $this->filters = $filters;
+        $this->columns = $columns ?: self::getSelectedColumnsForExport();
+        foreach ($this->columns as $column) {
+            $key = (string) ($column['key'] ?? '');
+            if ($key !== '') {
+                $this->columnsByKey[$key] = $column;
+            }
+        }
     }
 
     public function query()
     {
-        $query = Registration::query();
+        $query = Registration::query()->with(['fields', 'paymentMethod']);
 
         // Apply filters as in your index method
         if (!empty($this->filters['status'])) {
@@ -31,164 +48,450 @@ class RegistrationsExport implements FromQuery, WithHeadings, ShouldAutoSize, Wi
         if (!empty($this->filters['date_from']) && !empty($this->filters['date_to'])) {
             $query->whereBetween('created_at', [$this->filters['date_from'] . ' 00:00:00', $this->filters['date_to'] . ' 23:59:59']);
         }
+        if (!empty($this->filters['paid_from']) && !empty($this->filters['paid_to'])) {
+            $query->whereBetween('paid_at', [$this->filters['paid_from'] . ' 00:00:00', $this->filters['paid_to'] . ' 23:59:59']);
+        }
 
         if (!empty($this->filters['search'])) {
             $searchTerm = $this->filters['search'];
             $query->where(function ($query) use ($searchTerm) {
                 $query->orWhere('key', 'like', '%' . $searchTerm . '%')
-                    ->orWhereHas('sectionFieldValues', function ($subQuery) use ($searchTerm) {
-                        $subQuery->where('field_value', 'like', '%' . $searchTerm . '%');
+                    ->orWhereHas('fields', function ($subQuery) use ($searchTerm) {
+                        $subQuery->where('value', 'like', '%' . $searchTerm . '%');
                     });
             });
         }
 
-        return $query;
+        return $query->orderByDesc('created_at');
     }
 
     public function headings(): array
     {
-        // Set the CSV header row
-        return [
-            'ID',
-            'Key',
-            'Price EUR',
-            'Price RSD',
-            'First Name',
-            'Last Name',
-            'License Number',
-            'Email',
-            'Registration Fee',
-            'Student Card',
-            'Student Card 2',
-            'Daily Ticket 1',
-            'Daily Ticket 2',
-            'Payment Text',
-            'Payment Method',
-            'Institution',
-            'Vat',
-            'Address',
-            'City',
-            'Postal Code',
-            'Country',
-            'Phone',
-            'Dietary Requirements',
-            'Allergy Note',
-            'Payment Type',
-            'Sponsor Name',
-            'Sponsor Vat',
-            'Sponsor Address',
-            'Sponsor City',
-            'Sponsor Zip',
-            'Sponsor Country',
-            'Sponsor Phone',
-            'Sponsor Email',
-            'Payment Method',
-            'Status',
-            'Created At',
-        ];
-    }
-
-    function splitIgnoringPlusInBrackets($text)
-    {
-        $result = [];
-        $currentSegment = '';
-        $bracketDepth = 0; // Praćenje nivoa zagrada
-
-        for ($i = 0; $i < strlen($text); $i++) {
-            $char = $text[$i];
-
-            // Praćenje otvaranja i zatvaranja zagrada
-            if ($char === '(') {
-                $bracketDepth++;
-            } elseif ($char === ')') {
-                $bracketDepth--;
-            }
-
-            // Proveri "+" samo ako nije unutar zagrada
-            if ($char === '+' && $bracketDepth === 0) {
-                $result[] = trim($currentSegment);
-                $currentSegment = '';
-            } else {
-                $currentSegment .= $char;
-            }
-        }
-
-        // Dodaj poslednji segment
-        if (trim($currentSegment) !== '') {
-            $result[] = trim($currentSegment);
-        }
-
-        return $result;
-    }
-
-    function checkStrings(array $strings, string $search, string $price): string
-    {
-        foreach ($strings as $string) {
-            if (strpos($string, $search) !== false) {
-                if (strpos($string, 'FREE') !== false) {
-                    return 'FREE';
-                }
-                return $price;
-            }
-        }
-        return '';
+        return array_values(array_map(
+            fn(array $column) => $column['label'],
+            $this->columns
+        ));
     }
 
     public function map($registration): array
     {
-        $paymentItems = $this->splitIgnoringPlusInBrackets($registration->payment_text);
-
-        // Add dynamic attributes to the registration
         $dynamicAttributes = $registration->getDynamicAttributes();
 
-        foreach ($dynamicAttributes as $key => $value) {
-            $registration->{$key} = $value;
+        $row = [];
+        foreach ($this->columns as $column) {
+            $key = $column['key'];
+            $row[] = $this->resolveColumnValue($registration, $dynamicAttributes, $key);
         }
 
-        $registrationFee = '';
-        $regFee = RegistrationFee::find($registration->registration_fee_id);
-        if ($regFee) {
-            $registrationFee = $regFee->name;
+        return $row;
+    }
+
+    public static function getColumnsForSetup(): array
+    {
+        return self::normalizeConfiguredColumns(self::readConfiguredColumnsOption());
+    }
+
+    public static function getSelectedColumnsForExport(): array
+    {
+        $configured = self::normalizeConfiguredColumns(self::readConfiguredColumnsOption());
+        $selected = array_values(array_filter($configured, fn(array $column) => $column['selected']));
+
+        // Hardcoded fallback now follows the form setup order and includes all available form fields.
+        if (empty($selected)) {
+            return array_values(array_filter(
+                self::buildDefaultColumns(),
+                fn(array $column) => $column['selected']
+            ));
         }
 
-        // Map the data for each row in CSV
+        return $selected;
+    }
+
+    private static function getAvailableColumns(): array
+    {
+        $columns = [];
+        $position = 1;
+        foreach (self::getSystemColumns() as $systemColumn) {
+            $systemColumn['position'] = $position++;
+            $columns[] = $systemColumn;
+        }
+
+        $sections = RegistrationSection::query()
+            ->with(['fields' => fn($query) => $query->orderBy('position', 'asc')])
+            ->orderBy('position', 'asc')
+            ->get();
+
+        foreach ($sections as $section) {
+            foreach ($section->fields as $field) {
+                if ($field->input_type === 'placeholder') {
+                    continue;
+                }
+
+                $columns[] = [
+                    'key' => $field->name,
+                    'label' => $field->label ?: Str::headline(str_replace('_', ' ', $field->name)),
+                    'section' => $section->name,
+                    'input_type' => $field->input_type,
+                    'selected' => true,
+                    'position' => $position++,
+                ];
+            }
+        }
+
+        return $columns;
+    }
+
+    private static function buildDefaultColumns(): array
+    {
+        return self::getAvailableColumns();
+    }
+
+    private static function getSystemColumns(): array
+    {
         return [
-            $registration->id,
-            $registration->key,
-            $registration->formatted_price,
-            $registration->formatted_price_rsd,
-            $registration->first_name ?? '',
-            $registration->last_name ?? '',
-            $registration->registration_number ?? '',
-            $registration->email ?? '',
-            $registrationFee,
-            $registration->student_card ?? '',
-            $registration->student_card_2 ?? '',
-            $registration->daily_ticket_1 ?? '',
-            $registration->daily_ticket_2 ?? '',
-            $registration->payment_text,
-            $registration->payment_method_type,
-            $registration->institution ?? '',
-            $registration->vat ?? '',
-            $registration->address ?? '',
-            $registration->city ?? '',
-            $registration->postal_code ?? '',
-            $registration->country ?? '',
-            $registration->phone ?? '',
-            $registration->dietary_requirements ?? '',
-            $registration->allergy_notes ?? '',
-            $registration->payment_type ?? '',
-            $registration->sponsor_name ?? '',
-            $registration->sponsor_vat ?? '',
-            $registration->sponsor_address ?? '',
-            $registration->sponsor_city ?? '',
-            $registration->sponsor_zip ?? '',
-            $registration->sponsor_country ?? '',
-            $registration->sponsor_phone ?? '',
-            $registration->sponsor_email ?? '',
-            $registration->payment_method ?? '',
-            $registration->status,
-            $registration->created_at,
+            ['key' => '__sys_id', 'label' => 'Registration ID', 'section' => 'System', 'input_type' => 'system', 'selected' => false],
+            ['key' => '__sys_key', 'label' => 'Registration Key', 'section' => 'System', 'input_type' => 'system', 'selected' => false],
+            ['key' => '__sys_status', 'label' => 'Status', 'section' => 'System', 'input_type' => 'system', 'selected' => false],
+            ['key' => '__sys_created_at', 'label' => 'Created At', 'section' => 'System', 'input_type' => 'system', 'selected' => false],
+            ['key' => '__sys_paid_at', 'label' => 'Paid At', 'section' => 'System', 'input_type' => 'system', 'selected' => false],
+            ['key' => '__sys_payment_method_type', 'label' => 'Payment Method Type', 'section' => 'System', 'input_type' => 'system', 'selected' => false],
+            ['key' => '__sys_payment_text', 'label' => 'Payment Text', 'section' => 'System', 'input_type' => 'system', 'selected' => false],
+            ['key' => '__sys_price_eur', 'label' => 'Price EUR', 'section' => 'System', 'input_type' => 'system', 'selected' => false],
+            ['key' => '__sys_price_rsd', 'label' => 'Price RSD', 'section' => 'System', 'input_type' => 'system', 'selected' => false],
         ];
     }
+
+    private static function readConfiguredColumnsOption(): ?array
+    {
+        $raw = get_option(self::OPTION_KEY);
+        if (!is_array($raw) || !isset($raw['columns']) || !is_array($raw['columns'])) {
+            return null;
+        }
+
+        return $raw['columns'];
+    }
+
+    private static function normalizeConfiguredColumns(?array $configuredColumns): array
+    {
+        $available = self::getAvailableColumns();
+        if (empty($available)) {
+            return [];
+        }
+
+        if (!$configuredColumns) {
+            return $available;
+        }
+
+        $availableByKey = [];
+        foreach ($available as $column) {
+            $availableByKey[$column['key']] = $column;
+        }
+
+        $normalized = [];
+        foreach ($configuredColumns as $index => $configuredColumn) {
+            if (!is_array($configuredColumn)) {
+                continue;
+            }
+
+            $key = (string) ($configuredColumn['key'] ?? '');
+            if ($key === '' || !isset($availableByKey[$key])) {
+                continue;
+            }
+
+            $baseColumn = $availableByKey[$key];
+            $normalized[] = [
+                'key' => $key,
+                'label' => $baseColumn['label'],
+                'section' => $baseColumn['section'],
+                'input_type' => $baseColumn['input_type'] ?? null,
+                'selected' => isset($configuredColumn['selected']) ? (bool) $configuredColumn['selected'] : true,
+                'position' => isset($configuredColumn['position']) ? (int) $configuredColumn['position'] : ($index + 1),
+            ];
+
+            unset($availableByKey[$key]);
+        }
+
+        foreach ($available as $availableColumn) {
+            if (!isset($availableByKey[$availableColumn['key']])) {
+                continue;
+            }
+
+            $normalized[] = [
+                'key' => $availableColumn['key'],
+                'label' => $availableColumn['label'],
+                'section' => $availableColumn['section'],
+                'input_type' => $availableColumn['input_type'] ?? null,
+                'selected' => false,
+                'position' => count($normalized) + 1,
+            ];
+        }
+
+        usort($normalized, fn(array $a, array $b) => $a['position'] <=> $b['position']);
+
+        foreach ($normalized as $index => &$column) {
+            $column['position'] = $index + 1;
+        }
+
+        return $normalized;
+    }
+
+    private function resolveColumnValue(Registration $registration, array $dynamicAttributes, string $key): string
+    {
+        if (str_starts_with($key, '__sys_')) {
+            return match ($key) {
+                '__sys_id' => (string) $registration->id,
+                '__sys_key' => (string) ($registration->key ?? ''),
+                '__sys_status' => (string) ($registration->status ?? ''),
+                '__sys_created_at' => (string) ($registration->created_at ?? ''),
+                '__sys_paid_at' => (string) ($registration->paid_at ?? ''),
+                '__sys_payment_method_type' => (string) ($registration->payment_method_type ?? ''),
+                '__sys_payment_text' => (string) ($registration->payment_text ?? ''),
+                '__sys_price_eur' => (string) ($registration->formatted_price ?? ''),
+                '__sys_price_rsd' => (string) ($registration->formatted_price_rsd ?? ''),
+                default => '',
+            };
+        }
+
+        if ($key === 'payment_method_id') {
+            return $this->resolvePaymentMethodLabel($registration);
+        }
+
+        $rawValue = (string) ($dynamicAttributes[$key] ?? '');
+        if ($rawValue === '') {
+            if ($key === 'registration_fee_id') {
+                return '';
+            }
+            return '';
+        }
+
+        if ($key === 'registration_fee_id') {
+            return $this->resolveRegistrationFeeName($rawValue);
+        }
+
+        $column = $this->columnsByKey[$key] ?? null;
+        if (($column['input_type'] ?? null) === 'activities') {
+            return $this->formatActivitiesForExport($key, $rawValue);
+        }
+
+        return $rawValue;
+    }
+
+    private function formatActivitiesForExport(string $fieldName, string $rawValue): string
+    {
+        $field = $this->getFieldDefinitionByName($fieldName);
+        if (!$field) {
+            return $rawValue;
+        }
+
+        $labels = $this->extractActivityLabels($field, $rawValue);
+        if (empty($labels)) {
+            return '';
+        }
+
+        return implode("\n", $labels);
+    }
+
+    private function getFieldDefinitionByName(string $fieldName): ?RegistrationSectionField
+    {
+        if ($this->fieldDefinitionsByName === null) {
+            $this->fieldDefinitionsByName = RegistrationSectionField::query()
+                ->get()
+                ->keyBy('name')
+                ->all();
+        }
+
+        return $this->fieldDefinitionsByName[$fieldName] ?? null;
+    }
+
+    private function extractActivityLabels(RegistrationSectionField $field, string $rawValue): array
+    {
+        $rawValue = trim($rawValue);
+        if ($rawValue === '') {
+            return [];
+        }
+
+        $optionMap = [];
+        $matrixOptions = registration_activity_options_matrix($field);
+        if ($matrixOptions) {
+            foreach ($matrixOptions['items'] as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+
+                $value = trim((string) ($item['value'] ?? ''));
+                if ($value === '') {
+                    continue;
+                }
+
+                $labelRaw = trim(strip_tags((string) ($item['label'] ?? $value)));
+                if ($labelRaw === '') {
+                    $labelRaw = $value;
+                }
+
+                $label = html_entity_decode(
+                    html_entity_decode($labelRaw, ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    ENT_QUOTES | ENT_HTML5,
+                    'UTF-8'
+                );
+                $label = preg_replace('/\s+/u', ' ', trim($label));
+                $optionMap[$value] = is_string($label) ? $label : $labelRaw;
+            }
+        }
+
+        if (isset($optionMap[$rawValue])) {
+            return [$optionMap[$rawValue]];
+        }
+
+        $tokens = preg_split('/[\n\|]+/', $rawValue);
+        $tokens = array_values(array_filter(array_map(
+            fn($item) => trim((string) $item, " \t\n\r\0\x0B\"'"),
+            $tokens ?: []
+        ), fn($item) => $item !== ''));
+
+        if (count($tokens) === 1 && str_contains($tokens[0], ',')) {
+            $commaParts = array_values(array_filter(array_map(
+                fn($item) => trim((string) $item, " \t\n\r\0\x0B\"'"),
+                explode(',', $tokens[0])
+            ), fn($item) => $item !== ''));
+
+            $allPartsAreKnownOptions = !empty($commaParts) && !empty($optionMap)
+                && count(array_filter($commaParts, fn($part) => isset($optionMap[$part]))) === count($commaParts);
+
+            if ($allPartsAreKnownOptions) {
+                $tokens = $commaParts;
+            }
+        }
+
+        $labels = [];
+        foreach ($tokens as $token) {
+            $resolved = $optionMap[$token] ?? $token;
+            $resolved = preg_replace('/\s+/u', ' ', trim((string) $resolved));
+            if (!is_string($resolved) || $resolved === '') {
+                continue;
+            }
+            $labels[] = $resolved;
+        }
+
+        $labels = array_values(array_unique($labels));
+        if (count($labels) <= 1 && !empty($optionMap)) {
+            $matchedFromRawText = $this->extractActivityLabelsFromRawText($rawValue, array_values($optionMap));
+            if (count($matchedFromRawText) > 1) {
+                return $matchedFromRawText;
+            }
+        }
+
+        return $labels;
+    }
+
+    private function extractActivityLabelsFromRawText(string $rawText, array $allLabels): array
+    {
+        $decodedRawText = html_entity_decode(
+            html_entity_decode($rawText, ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+            ENT_QUOTES | ENT_HTML5,
+            'UTF-8'
+        );
+        $normalizedRawText = preg_replace('/\s+/u', ' ', trim($decodedRawText));
+        if (!is_string($normalizedRawText) || $normalizedRawText === '') {
+            return [];
+        }
+
+        $matches = [];
+        foreach ($allLabels as $label) {
+            $label = trim((string) $label);
+            if ($label === '') {
+                continue;
+            }
+
+            $decodedLabel = html_entity_decode(
+                html_entity_decode($label, ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                ENT_QUOTES | ENT_HTML5,
+                'UTF-8'
+            );
+            $normalizedLabel = preg_replace('/\s+/u', ' ', trim($decodedLabel));
+            if (!is_string($normalizedLabel) || $normalizedLabel === '') {
+                continue;
+            }
+
+            $position = mb_stripos($normalizedRawText, $normalizedLabel, 0, 'UTF-8');
+            if ($position === false) {
+                continue;
+            }
+
+            $matches[] = [
+                'label' => $decodedLabel,
+                'pos' => (int) $position,
+                'len' => mb_strlen($normalizedLabel, 'UTF-8'),
+            ];
+        }
+
+        if (empty($matches)) {
+            return [];
+        }
+
+        usort($matches, function ($a, $b) {
+            if ($a['pos'] !== $b['pos']) {
+                return $a['pos'] <=> $b['pos'];
+            }
+
+            return $b['len'] <=> $a['len'];
+        });
+
+        $orderedLabels = [];
+        $lastEnd = -1;
+        foreach ($matches as $match) {
+            $label = $match['label'];
+            $start = (int) $match['pos'];
+            $end = $start + (int) $match['len'];
+
+            if ($start < $lastEnd) {
+                continue;
+            }
+
+            if (!in_array($label, $orderedLabels, true)) {
+                $orderedLabels[] = $label;
+                $lastEnd = $end;
+            }
+        }
+
+        return $orderedLabels;
+    }
+
+    private function resolveRegistrationFeeName(string $rawFeeId): string
+    {
+        $feeId = (int) trim($rawFeeId);
+        if ($feeId <= 0) {
+            return $rawFeeId;
+        }
+
+        if ($this->registrationFeesById === null) {
+            $this->registrationFeesById = RegistrationFee::query()
+                ->get(['id', 'name'])
+                ->pluck('name', 'id')
+                ->toArray();
+        }
+
+        return (string) ($this->registrationFeesById[$feeId] ?? $rawFeeId);
+    }
+
+    private function resolvePaymentMethodLabel(Registration $registration): string
+    {
+        if ($registration->paymentMethod) {
+            return (string) $registration->paymentMethod->name;
+        }
+
+        $paymentMethodId = (int) ($registration->payment_method_id ?? 0);
+        if ($paymentMethodId <= 0) {
+            return '';
+        }
+
+        if ($this->paymentMethodsById === null) {
+            $this->paymentMethodsById = PaymentMethod::query()
+                ->get(['id', 'name'])
+                ->pluck('name', 'id')
+                ->toArray();
+        }
+
+        return (string) ($this->paymentMethodsById[$paymentMethodId] ?? $paymentMethodId);
+    }
+
 }

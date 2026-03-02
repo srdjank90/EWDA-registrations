@@ -18,15 +18,7 @@
             @csrf
             <div class="content-box">
                 <div class="row">
-                    <div class="col-12 col-md-3">
-                        <div class="form-group">
-                            <label class="form-label" for="">Registrations Late Start Date</label>
-                            <input type="date" class="form-control" name="registrations_late_start_date"
-                                value="{{ $settings['registrations_late_start_date'] }}">
-                        </div>
-
-                    </div>
-                    <div class="col-12 col-md-9">
+                    <div class="col-12">
                         <!-- Conditions JS -->
                         <div class="form-group">
                             <label class="form-label" for="registrations_fee_global_js">Global JavaScript For

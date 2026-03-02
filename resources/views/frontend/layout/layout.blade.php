@@ -56,8 +56,16 @@ _browsee('init', '85f3940042decf80b186111c5516a19457fb76643e99b161');
         height: 0px;
     }
 
+    img[src*="/uploads/settings/"],
+    img[src*="/assets/images/all-logo.png"] {
+        max-width: 70%;
+        height: auto;
+    }
+
     @media (max-width: 768px) {
-        img {
+        img[src*="/uploads/settings/"],
+        img[src*="/assets/images/all-logo.png"] {
+            max-width: 100%;
             width: 100%;
         }
 
@@ -89,6 +97,11 @@ _browsee('init', '85f3940042decf80b186111c5516a19457fb76643e99b161');
 
 <body>
     <div class="noscript">You need to enable JavaScript</div>
+    @if (session('error'))
+    <div class="alert alert-danger">
+        {{ session('error') }}
+    </div>
+    @endif
     @if (session('success'))
     <div class="alert alert-success">
         {{ session('success') }}

@@ -6,6 +6,7 @@ use App\Models\PaymentMethod;
 use App\Models\Registration;
 use App\Models\RegistrationFee;
 use App\Models\RegistrationSectionFieldValue;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -41,6 +42,9 @@ class BankRegistrationInvoiceNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
+        $registration = Registration::findOrFail($this->registrationId);
+        $eventName = get_option('app_name', 'Event');
+        $attachProformaPdf = (bool) get_option('attach_pdf_proforma_invoice', 0);
         $country = getFieldValue('country', $this->registrationId);
         $sponsor = getFieldValue('sponsor_name', $this->registrationId);
         if ($country == 'Serbia' || $country == 'Srbija') {
@@ -60,21 +64,39 @@ class BankRegistrationInvoiceNotification extends Notification
         $html = parseInvoiceTemplate($html, $this->registrationId);
 
         if ($country == 'Serbia' || $country == 'Srbija') {
-            return (new MailMessage)
-                ->subject('ENDOKRINOLOGIJA 2026 instrukcije za plaćanje')
+            $mail = (new MailMessage)
+                ->subject($eventName . ' instrukcije za plaćanje')
                 ->greeting(' ')
                 ->salutation(new HtmlString(
                     ' '
                 ))
                 ->line(new HtmlString($html));
+
+            if ($attachProformaPdf) {
+                $pdf = Pdf::loadView('frontend.pdf.registration.invoice', ['html' => $html])->output();
+                $mail->attachData($pdf, $registration->key . '-proforma-invoice.pdf', [
+                    'mime' => 'application/pdf',
+                ]);
+            }
+
+            return $mail;
         } else {
-            return (new MailMessage)
-                ->subject('ENDOCRINOLOGY 2026 bank payment instructions')
+            $mail = (new MailMessage)
+                ->subject($eventName . ' bank payment instructions')
                 ->greeting(' ')
                 ->salutation(new HtmlString(
                     ' '
                 ))
                 ->line(new HtmlString($html));
+
+            if ($attachProformaPdf) {
+                $pdf = Pdf::loadView('frontend.pdf.registration.invoice', ['html' => $html])->output();
+                $mail->attachData($pdf, $registration->key . '-proforma-invoice.pdf', [
+                    'mime' => 'application/pdf',
+                ]);
+            }
+
+            return $mail;
         }
     }
 

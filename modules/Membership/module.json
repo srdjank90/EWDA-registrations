@@ -1,0 +1,13 @@
+{
+  "name": "Membership",
+  "slug": "membership",
+  "description": "Membership registration, payment, and admin management.",
+  "version": "1.0.0",
+  "logo": "/assets/images/modules/membership.svg",
+  "views": "resources/views",
+  "migrations": "database/migrations",
+  "routes": [
+    "routes/web.php",
+    "routes/backend.php"
+  ]
+}

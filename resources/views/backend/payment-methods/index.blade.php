@@ -1,81 +1,91 @@
 @extends('backend.layout.layout')
 
 @section('page')
-
     <div class="container-fluid page-container">
-
         <div class="page-header">
             <div class="page-header-content">
-                <div class="page-title">Payment Methods
-                    <span class="count">{{ count($paymentMethods) }} methods</span>
-                </div>
-                <p class="page-desc">Here you can add, find and manage payment methods.</p>
-            </div>
-            <div class="page-header-actions">
-                <a href="{{ route('backend.paymentmethods.create') }}" class="btn btn-default">
-                    <i class="fa-solid fa-circle-plus"></i>
-                    Add Payment Method
-                </a>
-                <a href="{{ route('backend.paymentmethods.settings') }}" class="btn btn-default"><i
-                        class="fa-solid fa-gear"></i> Settings</a>
+                <div class="page-title">Payment Methods <span class="count">{{ $paymentMethods->count() }}</span></div>
+                <p class="page-desc">Manage active payment methods and open method settings.</p>
             </div>
         </div>
 
-        <div class="content-box">
-            <form method="GET" class="mb-4" action="{{ route('backend.paymentmethods.index') }}">
-                <div class="row">
+        <div class="row g-3">
+            @forelse ($paymentMethods as $method)
+                @php
+                    $moduleSettingsRoute = null;
+                    $moduleIsActive = true;
+                    $methodIsActive = isset($method->is_active) ? (bool) $method->is_active : true;
+                    $isCoreBank = $method->module === 'core' && $method->type === 'bank-transfer';
+                    $canDeactivate = true;
+                    if ($isCoreBank && $methodIsActive) {
+                        $canDeactivate = $paymentMethods->where('id', '!=', $method->id)->where('is_active', true)->count() > 0;
+                    }
+                    if ($method->module && $method->module !== 'core' && \Illuminate\Support\Facades\Route::has('module.' . $method->module . '.settings')) {
+                        $moduleSettingsRoute = route('module.' . $method->module . '.settings');
+                    }
+                    if ($method->module && $method->module !== 'core') {
+                        $moduleIsActive = module_active($method->module);
+                    }
+                @endphp
+                <div class="col-12 col-md-6 col-xl-4">
+                    <div class="content-box module-card m-0">
+                        <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+                            <div>
+                                <div class="fw-semibold">{{ $method->name }}</div>
+                                <div class="text-muted small">{{ $method->type }}</div>
+                            </div>
+                            <span class="status {{ $methodIsActive ? 'success' : 'warning' }}">
+                                {{ $methodIsActive ? 'Active' : 'Inactive' }}
+                            </span>
+                        </div>
 
-                </div>
-            </form>
+                        <p class="text-muted mb-3">{{ $method->info ?: 'No short description.' }}</p>
 
-            @if ($paymentMethods->isEmpty())
-                <p>No payment methods found.</p>
-            @else
-                <table class="table">
-                    <thead>
-                        <tr>
-                            <th>#</th>
-                            <th>Name</th>
-                            <th>Type</th>
-                            <th>Info</th>
-                            <th>mode</th>
-                            <th width="70"></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($paymentMethods as $method)
-                            <tr>
-                                <td>{{ $method->id }}</td>
-                                <td>{{ $method->name }}</td>
-                                <td>{{ $method->type }}</td>
-                                <td>{{ $method->info }}</td>
-                                <td>{{ $method->mode }}</td>
-                                <td class="text-end">
-                                    <a class="btn btn-icon" href="{{ route('backend.paymentmethods.edit', $method) }}"><i
-                                            class="fa-solid fa-pencil"></i></a>
-                                    <form action="{{ route('backend.paymentmethods.destroy', $method) }}" method="POST"
-                                        style="display:inline;">
+                        <div class="d-flex align-items-center justify-content-between">
+                            <small class="text-muted">Module: {{ $method->module ?: 'core' }}</small>
+                            <div class="d-flex align-items-center gap-2">
+                                <a href="{{ route('backend.paymentmethods.edit', $method->id) }}"
+                                    class="btn btn-default btn-icon action-circle-btn" title="Edit"
+                                    data-bs-toggle="tooltip" data-bs-placement="top" aria-label="Edit">
+                                    <i class="fa-solid fa-gear"></i>
+                                </a>
+
+                                @if ($moduleSettingsRoute)
+                                    <a href="{{ $moduleSettingsRoute }}" class="btn btn-default btn-icon action-circle-btn"
+                                        title="Module settings" data-bs-toggle="tooltip" data-bs-placement="top"
+                                        aria-label="Module settings">
+                                        <i class="fa-solid fa-sliders"></i>
+                                    </a>
+                                @endif
+
+                                @if ($methodIsActive)
+                                    <form method="POST" action="{{ route('backend.paymentmethods.deactivate', $method->id) }}">
                                         @csrf
-                                        @method('DELETE')
-                                        <button type="submit" class="btn btn-icon"
-                                            onclick="return confirm('Are you sure you want to delete this payment method?');"><i
-                                                class="fa-regular fa-trash-can"></i></button>
+                                        <button type="submit" class="btn btn-default"
+                                            {{ !$canDeactivate ? 'disabled' : '' }}
+                                            title="{{ !$canDeactivate ? 'Activate another payment method first.' : '' }}">
+                                            Deactivate
+                                        </button>
                                     </form>
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-                <div class="d-flex justify-content-between align-items-center">
-                    <div>
-
-                    </div>
-                    <div>
-
+                                @else
+                                    <form method="POST" action="{{ route('backend.paymentmethods.activate', $method->id) }}">
+                                        @csrf
+                                        <button type="submit" class="btn btn-primary" {{ !$moduleIsActive ? 'disabled' : '' }}>
+                                            <i class="fa-solid fa-plug-circle-check"></i> Activate
+                                        </button>
+                                    </form>
+                                @endif
+                            </div>
+                        </div>
                     </div>
                 </div>
-            @endif
+            @empty
+                <div class="col-12">
+                    <div class="content-box text-center">
+                        <p class="mb-0">No payment methods found.</p>
+                    </div>
+                </div>
+            @endforelse
         </div>
     </div>
-
 @endsection

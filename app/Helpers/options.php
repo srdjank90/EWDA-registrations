@@ -6,7 +6,15 @@ if (!function_exists('get_option')) {
     function get_option($option_key, $default = null)
     {
         $option = Option::where('key', $option_key)->first();
-        return ($option && $option->value) ? maybe_json_decode($option->value) : $default;
+        if (!$option) {
+            return $default;
+        }
+
+        if ($option->value === null || $option->value === '') {
+            return $default;
+        }
+
+        return maybe_json_decode($option->value);
     }
 }
 

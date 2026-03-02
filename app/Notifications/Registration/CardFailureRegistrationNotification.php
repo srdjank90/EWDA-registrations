@@ -94,7 +94,7 @@ class CardFailureRegistrationNotification extends Notification
                         </tr>
                         <tr>
                             <td style="width:40%">Description:</td>
-                            <td>' . $this->registration['payment_text'] . '</td>
+                            <td>' . registration_format_payment_summary_html((string) ($this->registration['payment_text'] ?? '')) . '</td>
                         </tr>
                         <tr>
                             <td style="width:40%">Amount:</td>
@@ -139,4 +139,5 @@ class CardFailureRegistrationNotification extends Notification
             //
         ];
     }
+
 }

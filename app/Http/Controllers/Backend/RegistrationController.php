@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\PaymentMethod;
 use App\Models\Registration;
 use App\Models\RegistrationFee;
+use App\Models\RegistrationSection;
 use App\Models\RegistrationSectionField;
 use App\Models\RegistrationSectionFieldValue;
 use App\Notifications\Registration\BankRegistrationInvoiceNotification;
@@ -38,6 +39,23 @@ class RegistrationController extends Controller
         // Date range
         if ($request->has('date_from') && $request->has('date_to') && !empty($request->date_from) && !empty($request->date_to)) {
             $query->whereBetween('created_at', [$request->date_from . ' 00:00:00', $request->date_to . ' 23:59:59']);
+        }
+        if ($request->filled('date_from') && !$request->filled('date_to')) {
+            $query->where('created_at', '>=', $request->date_from . ' 00:00:00');
+        }
+        if (!$request->filled('date_from') && $request->filled('date_to')) {
+            $query->where('created_at', '<=', $request->date_to . ' 23:59:59');
+        }
+
+        // Payment date range
+        if ($request->filled('paid_from') && $request->filled('paid_to')) {
+            $query->whereBetween('paid_at', [$request->paid_from . ' 00:00:00', $request->paid_to . ' 23:59:59']);
+        }
+        if ($request->filled('paid_from') && !$request->filled('paid_to')) {
+            $query->where('paid_at', '>=', $request->paid_from . ' 00:00:00');
+        }
+        if (!$request->filled('paid_from') && $request->filled('paid_to')) {
+            $query->where('paid_at', '<=', $request->paid_to . ' 23:59:59');
         }
 
         // Search: Include dynamic fields in search
@@ -104,6 +122,9 @@ class RegistrationController extends Controller
         $registration = Registration::with(['fields'])->findOrFail($id);
         $paymentMethod = PaymentMethod::find($registration->payment_method_id);
         $paymentMethods = PaymentMethod::all();
+        $sections = RegistrationSection::with(['fields' => function ($query) {
+            $query->orderBy('position', 'asc');
+        }])->orderBy('position', 'asc')->get();
 
         $registrationFee = null;
         $registrationFeeValue = RegistrationSectionFieldValue::where('name', 'registration_fee_id')->where('registration_id', $id)->first();
@@ -113,7 +134,7 @@ class RegistrationController extends Controller
 
         $fieldValues = RegistrationSectionFieldValue::with('baseField')->where('registration_id', $id)->get();
 
-        return view('backend.registrations.edit', compact('registration', 'paymentMethod', 'paymentMethods', 'registrationFee', 'fieldValues'));
+        return view('backend.registrations.edit', compact('registration', 'paymentMethod', 'paymentMethods', 'registrationFee', 'fieldValues', 'sections'));
     }
 
     /**
@@ -190,7 +211,7 @@ class RegistrationController extends Controller
 
     public function export(Request $request)
     {
-        $filters = $request->only(['status', 'date_from', 'date_to', 'search']);
+        $filters = $request->only(['status', 'date_from', 'date_to', 'paid_from', 'paid_to', 'search']);
         $timestamp = Carbon::now()->format('d_m_Y_His');
         $fileName = "registrations_{$timestamp}.xlsx";
         return Excel::download(new RegistrationsExport($filters), $fileName);
@@ -198,14 +219,142 @@ class RegistrationController extends Controller
 
     public function settings()
     {
+        $defaultDeadlines = [
+            'registrations_early_payment_deadline' => '2026-05-31',
+            'registrations_regular_payment_deadline' => '2026-07-31',
+            'registrations_late_payment_deadline' => '2026-09-15',
+            'registrations_show_floating_total_card' => '1',
+        ];
+
+        foreach ($defaultDeadlines as $key => $value) {
+            if (get_option($key) === null) {
+                update_option($key, $value);
+            }
+        }
+
         $registrationSettings = get_options_by_prefix('registrations_');
-        return view('backend.registrations.settings', compact('registrationSettings'));
+        $registrationEmails = get_options_by_prefix('bank_invoice', 'invoice');
+        $emailCopy = get_option('email_copy');
+
+        $baseTemplateVariables = [
+            ['code' => '[$first_name]', 'label' => 'Registrant first name'],
+            ['code' => '[$last_name]', 'label' => 'Registrant last name'],
+            ['code' => '[$title]', 'label' => 'Registrant title'],
+            ['code' => '[$institution]', 'label' => 'Institution / company'],
+            ['code' => '[$country]', 'label' => 'Country'],
+            ['code' => '[$city]', 'label' => 'City'],
+            ['code' => '[$postal_code]', 'label' => 'Postal code'],
+            ['code' => '[$address]', 'label' => 'Address'],
+            ['code' => '[$r-key]', 'label' => 'Registration key'],
+            ['code' => '[$r-price]', 'label' => 'Total price (EUR)'],
+            ['code' => '[$r-price_vat]', 'label' => 'Total price with VAT breakdown (EUR)'],
+            ['code' => '[$r-price_rsd]', 'label' => 'Total price (RSD)'],
+            ['code' => '[$r-price_rsd_vat]', 'label' => 'Total price with VAT breakdown (RSD)'],
+            ['code' => '[$r-formatted_price]', 'label' => 'Formatted total price (EUR)'],
+            ['code' => '[$r-formatted_price_rsd]', 'label' => 'Formatted total price (RSD)'],
+            ['code' => '[$r-payment_text]', 'label' => 'Selected fee/activities text'],
+            ['code' => '[$early-payment-deadline]', 'label' => 'Rok za uplatu rane kotizacije'],
+            ['code' => '[$regular-payment-deadline]', 'label' => 'Rok za uplatu regularne kotizacije'],
+            ['code' => '[$late-payment-deadline]', 'label' => 'Rok za uplatu kasne kotizacije'],
+            ['code' => '[$payment-deadline]', 'label' => 'Automatski rok uplate za aktivni period (Early/Regular/Late) - SR (legacy)'],
+            ['code' => '[$payment-deadline-sr]', 'label' => 'Automatski rok uplate za aktivni period (SR format: 31.05.2026.)'],
+            ['code' => '[$payment-deadline-en]', 'label' => 'Automatic payment deadline for active period (EN format: May 31, 2026)'],
+        ];
+
+        $dynamicTemplateVariables = RegistrationSection::query()
+            ->with(['fields' => function ($query) {
+                $query->where('active', true)
+                    ->where('display_registration_view', true)
+                    ->orderBy('position', 'asc');
+            }])
+            ->orderBy('position', 'asc')
+            ->get()
+            ->flatMap(function (RegistrationSection $section) {
+                return $section->fields->map(function (RegistrationSectionField $field) {
+                    $label = trim((string) ($field->label ?: $field->name));
+                    if (str_contains($label, '|')) {
+                        $parts = array_values(array_filter(array_map('trim', explode('|', $label))));
+                        $label = $parts[0] ?? $label;
+                    }
+
+                    return [
+                        'code' => '[$' . $field->name . ']',
+                        'label' => $label !== '' ? $label : $field->name,
+                    ];
+                });
+            })
+            ->values()
+            ->all();
+
+        // Keep form section order (Participant information first, then other sections by position).
+        // Append system variables after section fields if they are not already present.
+        $templateVariables = collect($dynamicTemplateVariables)
+            ->concat($baseTemplateVariables)
+            ->unique('code')
+            ->values()
+            ->all();
+
+        return view('backend.registrations.settings', compact(
+            'registrationSettings',
+            'registrationEmails',
+            'emailCopy',
+            'templateVariables'
+        ));
     }
 
     public function settingsSave(Request $request)
     {
-        $request->except('_token');
-        foreach ($request->all() as $key => $value) {
+        $data = $request->except('_token');
+        $request->validate([
+            'registrations_per_page' => 'nullable|integer|min:5|max:100',
+            'registrations_early_start_date' => 'nullable|date',
+            'registrations_early_end_date' => 'nullable|date',
+            'registrations_regular_start_date' => 'nullable|date',
+            'registrations_regular_end_date' => 'nullable|date',
+            'registrations_late_start_date' => 'nullable|date',
+            'registrations_late_end_date' => 'nullable|date',
+            'registrations_early_payment_deadline' => 'nullable|date',
+            'registrations_regular_payment_deadline' => 'nullable|date',
+            'registrations_late_payment_deadline' => 'nullable|date',
+        ]);
+        $data['attach_pdf_proforma_invoice'] = $request->has('attach_pdf_proforma_invoice') ? 1 : 0;
+        $data['attach_pdf_invoice_template'] = $request->has('attach_pdf_invoice_template') ? 1 : 0;
+        $data['send_reminder_email'] = $request->has('send_reminder_email') ? 1 : 0;
+        $data['registrations_show_floating_total_card'] = $request->has('registrations_show_floating_total_card') ? 1 : 0;
+
+        $allowedReminderDays = [3, 5, 10, 15];
+        $selectedReminderDays = (int) $request->input('reminder_days', 3);
+        $data['reminder_days'] = in_array($selectedReminderDays, $allowedReminderDays, true) ? $selectedReminderDays : 3;
+
+        $eventDateOption = get_option('event_date');
+        $eventDate = $eventDateOption ? Carbon::parse($eventDateOption)->startOfDay() : null;
+        $earlyStart = $request->filled('registrations_early_start_date') ? Carbon::parse($request->input('registrations_early_start_date'))->startOfDay() : null;
+        $earlyEnd = $request->filled('registrations_early_end_date') ? Carbon::parse($request->input('registrations_early_end_date'))->startOfDay() : null;
+        $regularStart = $request->filled('registrations_regular_start_date') ? Carbon::parse($request->input('registrations_regular_start_date'))->startOfDay() : null;
+        $regularEnd = $request->filled('registrations_regular_end_date') ? Carbon::parse($request->input('registrations_regular_end_date'))->startOfDay() : null;
+        $lateStart = $request->filled('registrations_late_start_date') ? Carbon::parse($request->input('registrations_late_start_date'))->startOfDay() : null;
+        $lateEnd = $request->filled('registrations_late_end_date') ? Carbon::parse($request->input('registrations_late_end_date'))->startOfDay() : ($eventDate ?? null);
+
+        if ($earlyStart && $earlyEnd && $earlyStart->gt($earlyEnd)) {
+            return redirect()->back()->withInput()->with('error', 'Early start date must be before or equal to early end date.');
+        }
+        if ($regularStart && $regularEnd && $regularStart->gt($regularEnd)) {
+            return redirect()->back()->withInput()->with('error', 'Regular start date must be before or equal to regular end date.');
+        }
+        if ($lateStart && $lateEnd && $lateStart->gt($lateEnd)) {
+            return redirect()->back()->withInput()->with('error', 'Late start date must be before or equal to late end date.');
+        }
+        if ($earlyEnd && $regularStart && $earlyEnd->gt($regularStart)) {
+            return redirect()->back()->withInput()->with('error', 'Early period must end before regular period starts.');
+        }
+        if ($regularEnd && $lateStart && $regularEnd->gt($lateStart)) {
+            return redirect()->back()->withInput()->with('error', 'Regular period must end before late period starts.');
+        }
+        if ($eventDate && $lateEnd && $lateEnd->gt($eventDate)) {
+            return redirect()->back()->withInput()->with('error', 'Late end date cannot be after Event Date.');
+        }
+
+        foreach ($data as $key => $value) {
             update_option($key, $value);
         }
         return redirect()->back()->with('success', 'Changes saved successfully.');

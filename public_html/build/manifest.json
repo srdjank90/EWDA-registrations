@@ -32,13 +32,13 @@
     "src": "node_modules/@fortawesome/fontawesome-free/webfonts/fa-v4compatibility.woff2"
   },
   "resources/js/app.js": {
-    "file": "assets/app-BMhFtHgi.js",
+    "file": "assets/app-D0yPxbyl.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true
   },
   "resources/scss/app.scss": {
-    "file": "assets/app-C1LTx2VY.css",
+    "file": "assets/app-CxRzSl82.css",
     "src": "resources/scss/app.scss",
     "isEntry": true
   }

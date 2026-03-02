@@ -33,23 +33,32 @@
     @if (file_exists(public_path('build/manifest.json')) || file_exists(public_path('hot')))
         @vite(['resources/scss/app.scss'])
     @endif
+    @yield('style')
 </head>
 
 <body>
     <main id="mainWrapper" class="main-wrapper">
-        <div class="topbar">
-            @include('backend.layout.topbar')
-        </div>
+        <script>
+            try {
+                if (localStorage.getItem('isSmallSidebar') === 'true') {
+                    const wrapper = document.getElementById('mainWrapper');
+                    wrapper?.classList.add('small-sidebar', 'preload');
+                    window.requestAnimationFrame(() => {
+                        wrapper?.classList.remove('preload');
+                    });
+                }
+            } catch (e) {}
+        </script>
         <div id="sidebar" class="sidebar">
             @include('backend.layout.sidebar')
         </div>
         <div class="page-content">
+            <div class="topbar">
+                @include('backend.layout.topbar')
+            </div>
             <div class="content">
                 @yield('page')
             </div>
-            <footer class="footer">
-                 <img src="/assets/images/all-logo.png" width="150" alt="">
-            </footer>
         </div>
     </main>
     <!-- Styles / Scripts -->

@@ -19,6 +19,10 @@ return new class extends Migration
             $table->text('text_early')->nullable();
             $table->float('price_early_vat', 2)->nullable();
             $table->text('text_early_vat')->nullable();
+            $table->float('price_regular', 2)->nullable();
+            $table->text('text_regular')->nullable();
+            $table->float('price_regular_vat', 2)->nullable();
+            $table->text('text_regular_vat')->nullable();
             $table->float('price_late', 2)->nullable();
             $table->text('text_late')->nullable();
             $table->float('price_late_vat', 2)->nullable();

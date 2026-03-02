@@ -1,0 +1,11 @@
+{
+  "name": "Terms And Conditions",
+  "slug": "terms-and-conditions",
+  "description": "Manage terms and conditions content and enforce consent on registration form.",
+  "version": "1.0.0",
+  "views": "resources/views",
+  "routes": [
+    "routes/web.php",
+    "routes/backend.php"
+  ]
+}

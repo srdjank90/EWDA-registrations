@@ -22,6 +22,7 @@ class RegistrationSectionField extends Model
         'class',
         'input_type',
         'options',
+        'setup',
         'predefined_content',
         'conditions_js',
         'position',
