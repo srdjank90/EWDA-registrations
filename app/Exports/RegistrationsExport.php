@@ -311,6 +311,7 @@ class RegistrationsExport implements FromQuery, WithHeadings, ShouldAutoSize, Wi
         }
 
         $optionMap = [];
+        $optionLabelContainsMap = [];
         $matrixOptions = registration_activity_options_matrix($field);
         if ($matrixOptions) {
             foreach ($matrixOptions['items'] as $item) {
@@ -323,23 +324,38 @@ class RegistrationsExport implements FromQuery, WithHeadings, ShouldAutoSize, Wi
                     continue;
                 }
 
-                $labelRaw = trim(strip_tags((string) ($item['label'] ?? $value)));
-                if ($labelRaw === '') {
-                    $labelRaw = $value;
+                $shortLabelRaw = trim(strip_tags((string) ($item['short_desc'] ?? $item['short_label'] ?? '')));
+                $fullLabelRaw = trim(strip_tags((string) ($item['label'] ?? $value)));
+                $preferredLabelRaw = $shortLabelRaw !== '' ? $shortLabelRaw : $fullLabelRaw;
+                if ($preferredLabelRaw === '') {
+                    $preferredLabelRaw = $value;
                 }
 
-                $label = html_entity_decode(
-                    html_entity_decode($labelRaw, ENT_QUOTES | ENT_HTML5, 'UTF-8'),
-                    ENT_QUOTES | ENT_HTML5,
-                    'UTF-8'
-                );
-                $label = preg_replace('/\s+/u', ' ', trim($label));
-                $optionMap[$value] = is_string($label) ? $label : $labelRaw;
+                $preferredLabel = $this->normalizeActivityText($preferredLabelRaw);
+                if ($preferredLabel === '') {
+                    $preferredLabel = $preferredLabelRaw;
+                }
+
+                $fullLabel = $this->normalizeActivityText($fullLabelRaw);
+                $normalizedValue = $this->normalizeActivityText($value);
+
+                $optionMap[$value] = $preferredLabel;
+                if ($normalizedValue !== '') {
+                    $optionMap[$normalizedValue] = $preferredLabel;
+                }
+                if ($fullLabel !== '') {
+                    $optionMap[$fullLabel] = $preferredLabel;
+                    $optionLabelContainsMap[$fullLabel] = $preferredLabel;
+                }
             }
         }
 
+        $normalizedRawValue = $this->normalizeActivityText($rawValue);
         if (isset($optionMap[$rawValue])) {
             return [$optionMap[$rawValue]];
+        }
+        if ($normalizedRawValue !== '' && isset($optionMap[$normalizedRawValue])) {
+            return [$optionMap[$normalizedRawValue]];
         }
 
         $tokens = preg_split('/[\n\|]+/', $rawValue);
@@ -364,7 +380,22 @@ class RegistrationsExport implements FromQuery, WithHeadings, ShouldAutoSize, Wi
 
         $labels = [];
         foreach ($tokens as $token) {
-            $resolved = $optionMap[$token] ?? $token;
+            $normalizedToken = $this->normalizeActivityText($token);
+            $resolved = $optionMap[$token] ?? ($normalizedToken !== '' ? ($optionMap[$normalizedToken] ?? null) : null);
+
+            if ($resolved === null && $normalizedToken !== '' && !empty($optionLabelContainsMap)) {
+                foreach ($optionLabelContainsMap as $fullLabel => $mappedShortLabel) {
+                    if (mb_stripos($normalizedToken, $fullLabel, 0, 'UTF-8') !== false) {
+                        $resolved = $mappedShortLabel;
+                        break;
+                    }
+                }
+            }
+
+            if ($resolved === null) {
+                $resolved = $token;
+            }
+
             $resolved = preg_replace('/\s+/u', ' ', trim((string) $resolved));
             if (!is_string($resolved) || $resolved === '') {
                 continue;
@@ -373,6 +404,13 @@ class RegistrationsExport implements FromQuery, WithHeadings, ShouldAutoSize, Wi
         }
 
         $labels = array_values(array_unique($labels));
+        if (count($labels) <= 1 && !empty($optionLabelContainsMap)) {
+            $matchedFromRawTextByFullLabels = $this->extractActivityLabelsFromRawTextMap($rawValue, $optionLabelContainsMap);
+            if (count($matchedFromRawTextByFullLabels) > 1) {
+                return $matchedFromRawTextByFullLabels;
+            }
+        }
+
         if (count($labels) <= 1 && !empty($optionMap)) {
             $matchedFromRawText = $this->extractActivityLabelsFromRawText($rawValue, array_values($optionMap));
             if (count($matchedFromRawText) > 1) {
@@ -381,6 +419,78 @@ class RegistrationsExport implements FromQuery, WithHeadings, ShouldAutoSize, Wi
         }
 
         return $labels;
+    }
+
+    private function extractActivityLabelsFromRawTextMap(string $rawText, array $labelToExportMap): array
+    {
+        $normalizedRawText = $this->normalizeActivityText($rawText);
+        if ($normalizedRawText === '') {
+            return [];
+        }
+
+        $matches = [];
+        foreach ($labelToExportMap as $sourceLabel => $targetLabel) {
+            $normalizedSource = $this->normalizeActivityText((string) $sourceLabel);
+            $normalizedTarget = $this->normalizeActivityText((string) $targetLabel);
+            if ($normalizedSource === '' || $normalizedTarget === '') {
+                continue;
+            }
+
+            $position = mb_stripos($normalizedRawText, $normalizedSource, 0, 'UTF-8');
+            if ($position === false) {
+                continue;
+            }
+
+            $matches[] = [
+                'label' => $normalizedTarget,
+                'pos' => (int) $position,
+                'len' => mb_strlen($normalizedSource, 'UTF-8'),
+            ];
+        }
+
+        if (empty($matches)) {
+            return [];
+        }
+
+        usort($matches, function ($a, $b) {
+            if ($a['pos'] !== $b['pos']) {
+                return $a['pos'] <=> $b['pos'];
+            }
+
+            return $b['len'] <=> $a['len'];
+        });
+
+        $orderedLabels = [];
+        $lastEnd = -1;
+        foreach ($matches as $match) {
+            $label = (string) $match['label'];
+            $start = (int) $match['pos'];
+            $end = $start + (int) $match['len'];
+
+            if ($start < $lastEnd) {
+                continue;
+            }
+
+            if (!in_array($label, $orderedLabels, true)) {
+                $orderedLabels[] = $label;
+                $lastEnd = $end;
+            }
+        }
+
+        return $orderedLabels;
+    }
+
+    private function normalizeActivityText(string $text): string
+    {
+        $decoded = html_entity_decode(
+            html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+            ENT_QUOTES | ENT_HTML5,
+            'UTF-8'
+        );
+
+        $plainText = trim(strip_tags($decoded));
+        $normalized = preg_replace('/\s+/u', ' ', $plainText);
+        return is_string($normalized) ? $normalized : '';
     }
 
     private function extractActivityLabelsFromRawText(string $rawText, array $allLabels): array

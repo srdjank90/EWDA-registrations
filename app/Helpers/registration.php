@@ -198,7 +198,7 @@ if (!function_exists('parseRegistrationFieldBootstrap')) {
                 $html .= '  <div class="form-check">
                                 <input class="form-check-input" data-option-value="' . e($optionValue) . '" data-option-label="' . e($optionLabelHtml) . '" data-option-label-plain="' . e(strip_tags($optionLabelHtml)) . '" data-option-short-desc="' . e($optionShortDesc) . '" data-fee-prices=\'' . e((string) $feePricesJson) . '\' ' . $payment . ' type="checkbox" value="' . e($optionValue) . '" name="' . $field->name . '[]" id="' . $field->name . '-' . $key . $eid . '">
                                 <label class="form-check-label" for="' . $field->name . '-' . $key . $eid . '">
-                                    <span class="activity-option-label-text">' . $optionLabelHtml . '</span>' . ($optionShortDesc !== '' ? '<small class="d-block text-muted activity-option-short-desc">' . e($optionShortDesc) . '</small>' : '') . '
+                                    <span class="activity-option-label-text">' . $optionLabelHtml . '</span>
                                 </label>
                             </div>';
             }

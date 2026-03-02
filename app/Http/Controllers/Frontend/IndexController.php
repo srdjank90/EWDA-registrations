@@ -410,7 +410,7 @@ class IndexController extends FrontendController
     // Bank payment
     public function paymentBank(Request $request, $key)
     {
-        $registration = Registration::where('key', $key)->first();
+        $registration = Registration::where('key', $key)->firstOrFail();
         $registration->update(['status' => 'Pending']);
         $dynamicAttributes = $registration->getDynamicAttributes();
         foreach ($dynamicAttributes as $key => $value) {
@@ -421,19 +421,35 @@ class IndexController extends FrontendController
         $sponsorEmail = getFieldValue('sponsor_email', $registration->id);
 
 
-        // Send notification for registration
-
         $emails = [$email, get_option('email_copy', 'srdjank90@gmail.com')];
         if ($sponsorEmail != '') {
             $emails = [$email, $sponsorEmail, get_option('email_copy', 'srdjank90@gmail.com')];
         }
 
-        Notification::route('mail', $emails)->notify(new BankRegistrationNotification($registration->id));
-        // Send notification with Invoice instructions
-        Notification::route('mail', $emails)->notify(new BankRegistrationInvoiceNotification($registration->id));
-        // Send notification to Sponsor
-        if ($registration->other_email && $registration->other_email !== '') {
-            Notification::route('mail', [$registration->other_email => $registration->first_name . "" . $registration->last_name])->notify(new BankPaymentInstructionNotification($registration));
+        $hasSentConfirmationEmail = (bool) $registration->sent_confirmation_email;
+        $hasSentInvoiceEmail = (bool) $registration->sent_invoice_email;
+
+        if (!$hasSentConfirmationEmail) {
+            Notification::route('mail', $emails)->notify(new BankRegistrationNotification($registration->id));
+            $registration->sent_confirmation_email = 1;
+        }
+
+        if (!$hasSentInvoiceEmail) {
+            // Send notification with invoice instructions only once per registration.
+            Notification::route('mail', $emails)->notify(new BankRegistrationInvoiceNotification($registration->id));
+            $registration->sent_invoice_email = 1;
+
+            // Keep sponsor instruction email in the same one-time flow.
+            if ($registration->other_email && $registration->other_email !== '') {
+                Notification::route('mail', [$registration->other_email => $registration->first_name . "" . $registration->last_name])->notify(new BankPaymentInstructionNotification($registration));
+            }
+        }
+
+        if ($registration->isDirty(['sent_confirmation_email', 'sent_invoice_email'])) {
+            Registration::where('id', $registration->id)->update([
+                'sent_confirmation_email' => (int) $registration->sent_confirmation_email,
+                'sent_invoice_email' => (int) $registration->sent_invoice_email,
+            ]);
         }
 
         return view('frontend.registration.bank.success', compact('registration'));

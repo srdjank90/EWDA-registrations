@@ -433,7 +433,6 @@
                     const hasPriceForSelectedFee = hasExplicitFeeMap && hasMappingForSelectedFee;
                     const optionLabelHtml = input.getAttribute('data-option-label') || input.value || '';
                     const optionLabelPlain = input.getAttribute('data-option-label-plain') || htmlToPlainText(optionLabelHtml) || input.value || '';
-                    const optionShortDesc = input.getAttribute('data-option-short-desc') || '';
 
                     if (!hasPriceForSelectedFee) {
                         input.checked = false;
@@ -457,24 +456,10 @@
                     input.setAttribute('data-text-vat', optionLabelPlain);
                     if (labelElement) {
                         const labelText = labelElement.querySelector('.activity-option-label-text');
-                        const shortDescElement = labelElement.querySelector('.activity-option-short-desc');
                         if (labelText) {
                             labelText.innerHTML = optionLabelHtml;
                         } else {
                             labelElement.innerHTML = optionLabelHtml;
-                        }
-
-                        if (optionShortDesc.trim() !== '') {
-                            if (shortDescElement) {
-                                shortDescElement.textContent = optionShortDesc;
-                            } else {
-                                const small = document.createElement('small');
-                                small.className = 'd-block text-muted activity-option-short-desc';
-                                small.textContent = optionShortDesc;
-                                labelElement.appendChild(small);
-                            }
-                        } else if (shortDescElement) {
-                            shortDescElement.remove();
                         }
                     }
                     if (wrapper) {
